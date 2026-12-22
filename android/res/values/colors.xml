@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="title">#35525C</color>
+    <color name="bg">#121418</color>
+    <color name="card">#1B1F24</color>
+    <color name="line">#2C323A</color>
+    <color name="label">#FF8A3D</color>
+    <color name="txt">#E6E8EB</color>
+    <color name="sub">#98A0A8</color>
+    <color name="accent">#4FC3F7</color>
+    <color name="ok">#66BB6A</color>
+    <color name="warn">#FFB74D</color>
+    <color name="hit">#5D4037</color>
+    <color name="orange">#EF6C00</color>
+    <color name="orange2">#FF7043</color>
+    <color name="url_bg">#20252B</color>
+    <color name="url_text">#E8EAED</color>
+    <color name="banner">#2A343B</color>
+    <color name="footer">#171A1F</color>
+    <color name="nav_bg">#171A1F</color>
+    <color name="white">#FFFFFF</color>
+    <color name="black">#000000</color>
+    <color name="input_bg">#20252B</color>
+    <color name="chip_bg">#262B31</color>
+</resources>

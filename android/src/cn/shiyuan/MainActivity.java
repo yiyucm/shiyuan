@@ -1,0 +1,4607 @@
+package cn.shiyuan;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.TextWatcher;
+import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URL;
+import java.nio.charset.Charset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class MainActivity extends Activity {
+    private static final String DEFAULT_UA = "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+
+    private static final class Field {
+        final String label, key, kind;
+        Field(String label, String key, String kind) { this.label = label; this.key = key; this.kind = kind; }
+    }
+
+    private static final Field[] RSS_BASIC = {
+        new Field("源名称", "sourceName", "name"),
+        new Field("源 URL", "sourceUrl", "url"),
+        new Field("图标", "sourceIcon", "image"),
+        new Field("源分组", "sourceGroup", "text"),
+        new Field("源注释", "sourceComment", "text"),
+        new Field("分类 URL", "sortUrl", "category"),
+        new Field("登录 URL", "loginUrl", "url"),
+        new Field("登录 UI", "loginUi", "text"),
+        new Field("登录检查 JS", "loginCheckJs", "js"),
+        new Field("封面解密", "coverDecodeJs", "js"),
+        new Field("请求头", "header", "header"),
+        new Field("变量说明", "variableComment", "text")
+    };
+    private static final Field[] RSS_LIST = {
+        new Field("列表规则", "ruleArticles", "list"),
+        new Field("列表下一页规则", "ruleNextPage", "next"),
+        new Field("标题规则", "ruleTitle", "title"),
+        new Field("时间规则", "rulePubDate", "date"),
+        new Field("描述规则", "ruleDescription", "desc"),
+        new Field("图片 URL 规则", "ruleImage", "image"),
+        new Field("链接规则", "ruleLink", "link")
+    };
+    private static final Field[] RSS_WEBVIEW = {
+        new Field("内容规则", "ruleContent", "content")
+    };
+    private static final Field[] RSS_ADVANCED = {
+        new Field("样式", "style", "text"),
+        new Field("注入 JS", "injectJs", "js"),
+        new Field("内容白名单", "contentWhitelist", "text"),
+        new Field("内容黑名单", "contentBlacklist", "text"),
+        new Field("URL 规则", "urlRule", "text")
+    };
+    private static final Field[] BOOK_BASIC = {
+        new Field("源名称", "bookSourceName", "text"),
+        new Field("源 URL", "bookSourceUrl", "url"),
+        new Field("源分组", "bookSourceGroup", "text"),
+        new Field("源注释", "bookSourceComment", "text"),
+        new Field("请求头", "header", "header")
+    };
+    private static final Field[] BOOK_SEARCH = {
+        new Field("搜索地址", "searchUrl", "searchUrl"),
+        new Field("书籍列表", "ruleSearch.bookList", "list"),
+        new Field("书名", "ruleSearch.name", "title"),
+        new Field("作者", "ruleSearch.author", "title"),
+        new Field("分类", "ruleSearch.kind", "title"),
+        new Field("字数", "ruleSearch.wordCount", "title"),
+        new Field("最新章节", "ruleSearch.lastChapter", "title"),
+        new Field("简介", "ruleSearch.intro", "desc"),
+        new Field("封面", "ruleSearch.coverUrl", "image"),
+        new Field("书籍链接", "ruleSearch.bookUrl", "link")
+    };
+    private static final Field[] BOOK_EXPLORE = {
+        new Field("发现地址", "exploreUrl", "exploreUrl"),
+        new Field("书籍列表", "ruleExplore.bookList", "list"),
+        new Field("书名", "ruleExplore.name", "title"),
+        new Field("作者", "ruleExplore.author", "title"),
+        new Field("封面", "ruleExplore.coverUrl", "image"),
+        new Field("书籍链接", "ruleExplore.bookUrl", "link")
+    };
+    private static final Field[] BOOK_INFO = {
+        new Field("书名", "ruleBookInfo.name", "title"),
+        new Field("作者", "ruleBookInfo.author", "title"),
+        new Field("分类", "ruleBookInfo.kind", "title"),
+        new Field("简介", "ruleBookInfo.intro", "desc"),
+        new Field("封面", "ruleBookInfo.coverUrl", "image"),
+        new Field("最新章节", "ruleBookInfo.lastChapter", "title"),
+        new Field("目录地址", "ruleBookInfo.tocUrl", "link")
+    };
+    private static final Field[] BOOK_TOC = {
+        new Field("章节列表", "ruleToc.chapterList", "list"),
+        new Field("章节名", "ruleToc.chapterName", "title"),
+        new Field("章节链接", "ruleToc.chapterUrl", "link"),
+        new Field("目录下一页", "ruleToc.nextTocUrl", "next")
+    };
+    private static final Field[] BOOK_CONTENT = {
+        new Field("正文内容", "ruleContent.content", "content"),
+        new Field("正文下一页", "ruleContent.nextContentUrl", "next"),
+        new Field("图片解密", "ruleContent.imageDecode", "js"),
+        new Field("Web Js", "ruleContent.webJs", "js")
+    };
+
+    private static final String[] RSS_TABS = {"basic", "list", "webview", "advanced"};
+    private static final String[] RSS_TAB_NAMES = {"基本", "列表", "WEB_VIEW", "高级"};
+    private static final String[] BOOK_TABS = {"basic", "search", "explore", "info", "toc", "content"};
+    private static final String[] BOOK_TAB_NAMES = {"基本", "搜索", "发现", "详情", "目录", "正文"};
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private SharedPreferences prefs;
+    private LinearLayout root, banner, nav, split;
+    private FrameLayout webContainer, panelContainer;
+    private View splitDivider;
+    private EditText urlInput;
+    private TextView topStatus, bannerText, webPlaceholder, appTitle;
+    private WebView webView;
+    private ProgressBar webProgress;
+    private TextView navSettings, navEdit, navDebug, navPrev, navNext;
+
+    private final Map<String, String> rssRules = new LinkedHashMap<>();
+    private final Map<String, String> bookRules = new LinkedHashMap<>();
+    private String mode = "rss";
+    private String group = "basic";
+    private boolean enabled = true, singleUrl = false, cookieJar = true, enableJs = false, loadBase = true;
+    private String previewMode = "snap", fetchMode = "static";
+    private boolean interact = true, allowJump = true, inspectOn = true;
+    private String host = "127.0.0.1", port = "1122", wsPort = "";
+    private float splitRatio = 0.5f;
+    private String currentUrl = "", baseUrl = "", charset = "utf-8", pageTitle = "";
+    private int pageBytes = 0;
+    private static final int MAX_TABS = 8;
+    private final List<WebTab> tabs = new ArrayList<>();
+    private int tabIndex = -1;
+    private WebViewClient tabClient;
+    private WebChromeClient tabChrome;
+    private static final class WebTab {
+        WebView view;
+        String url = "", baseUrl = "", title = "", charset = "utf-8", status = "";
+        int bytes = 0, seq = 0;
+        boolean loading = false;
+    }
+    private String panel = "home";
+    private boolean startupFailed = false;
+    private boolean inspectorFull = false;
+
+    private String pendingKey = null, pendingKind = null, pendingLabel = null;
+    private int pendingExtraIndex = -1;
+    private boolean picking = false;
+    private JSONObject pickInfo = null;
+    private JSONObject kit = defaultKit();
+    private String bridgeJs = null;
+    private String bridgeNetJs = null;
+    private final Map<String, Map<String, String>> capturedReqHeaders = new ConcurrentHashMap<>();
+    private boolean bridgeInjected = false;
+    private boolean bridgeLoading = false;
+    private int bridgeGen = 0;
+    private final Set<String> bridgeModules = new HashSet<>();
+    private final Set<String> bridgeModuleLoading = new HashSet<>();
+    private final Map<String, List<Runnable>> bridgeModuleWaiters = new HashMap<>();
+    private final Set<Integer> treeExpanded = new HashSet<>();
+    private final List<Runnable> bridgeReadyWaiters = new ArrayList<>();
+    private StringBuilder debugLogText = new StringBuilder();
+    private TextView debugLogView = null, debugStatusView = null, readStatusView = null;
+    private final List<JSONObject> mgrSources = new ArrayList<>();
+    private LinearLayout mgrListBox = null;
+    private String mgrType = "rss";
+    private String mgrSearch = "";
+    private boolean mgrLoading = false;
+    private String debugType = null, debugKey = "", debugPane = "debug";
+    private LegadoWs.Session debugSession = null;
+    private ScrollView debugLogScroll = null;
+    private String debugStatusText = "未连接";
+    private boolean legadoConnected = false;
+    private int debugBookCount = 0, debugRssCount = 0;
+    private Boolean debugWsOpen = null;
+    private Button debugStartButton = null, debugStopButton = null, readConnectButton = null;
+    private Button debugHealthButton = null;
+    private volatile boolean healthRunning = false;
+    private volatile int healthGen = 0;
+    private long healthStartedAt = 0L, healthChainStartedAt = 0L;
+    private volatile long healthLastLogAt = 0L;
+    private volatile LegadoWs.Session healthSession = null;
+    private volatile SourceHealth.LogParser healthParser = null;
+    private int healthOkCount = 0, healthWarnCount = 0, healthFailCount = 0;
+    private static final long HEALTH_IDLE_TIMEOUT_MS = 20000L;
+    private static final long HEALTH_TOTAL_TIMEOUT_MS = 120000L;
+    private final Runnable healthWatchdog = () -> watchHealth();
+    private final Map<String, TextView> kitStats = new HashMap<>();
+    private final Map<String, TextView> rulePreviewViews = new HashMap<>();
+    private final List<Field> rulePreviewFields = new ArrayList<>();
+    private int rulePreviewGen = 0;
+    private ScrollView fieldsScroll = null;
+    private boolean scrollKit = false;
+
+    private static final class NavItem {
+        ImageView icon;
+        TextView label, hint;
+    }
+
+    private final class JsBridge {
+        @JavascriptInterface
+        public void onPick(String json) {
+            runOnUiThread(() -> {
+                if (pendingKey == null) return;
+                fetchPickInfo();
+            });
+        }
+        @JavascriptInterface
+        public void onToast(String msg) {
+            runOnUiThread(() -> toast(String.valueOf(msg)));
+        }
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        try {
+            super.onCreate(savedInstanceState);
+            CrashLogger.install(this);
+            prefs = getSharedPreferences("shiyuan", MODE_PRIVATE);
+            setContentView(R.layout.activity_main);
+            root = findViewById(R.id.root);
+            banner = findViewById(R.id.banner);
+            bannerText = findViewById(R.id.bannerText);
+            nav = findViewById(R.id.nav);
+            panelContainer = findViewById(R.id.panelContainer);
+            urlInput = findViewById(R.id.urlInput);
+            topStatus = findViewById(R.id.topStatus);
+            webPlaceholder = findViewById(R.id.webPlaceholder);
+            appTitle = findViewById(R.id.appTitle);
+            webContainer = findViewById(R.id.webContainer);
+            split = findViewById(R.id.split);
+            splitDivider = findViewById(R.id.splitDivider);
+            webView = findViewById(R.id.webView);
+            webProgress = findViewById(R.id.webProgress);
+            WebTab firstTab = new WebTab();
+            firstTab.view = webView;
+            tabs.add(firstTab);
+            tabIndex = 0;
+            findViewById(R.id.bannerCancel).setOnClickListener(v -> cancelPick());
+            findViewById(R.id.goBtn).setOnClickListener(v -> { loadUrl(urlInput.getText().toString(), true); showWeb(); });
+            urlInput.setOnEditorActionListener((v, actionId, event) -> {
+                if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+                    loadUrl(urlInput.getText().toString(), true);
+                    showWeb();
+                    return true;
+                }
+                return false;
+            });
+            setupWebView();
+            setupNav();
+            loadSettings();
+            setupDivider();
+            loadState();
+            if (!currentUrl.isEmpty()) urlInput.setText(currentUrl);
+            showHome();
+        } catch (Throwable t) {
+            startupFailed = true;
+            Log.e("ShiYuan", "启动失败", t);
+            String previous = CrashLogger.readCrash();
+            CrashLogger.writeCrash(Thread.currentThread(), t);
+            showStartupError(t, previous);
+            return;
+        }
+        showLastCrashIfAny();
+    }
+
+    /** 启动失败时用纯代码创建错误页，尽量不依赖布局和资源，方便截图定位。 */
+    private void showStartupError(Throwable t, String previousCrash) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("拾源启动失败\n\n");
+            sb.append("异常类型: ").append(t == null ? "未知" : t.getClass().getName()).append('\n');
+            String msg = t == null ? null : t.getMessage();
+            sb.append("异常信息: ").append(msg == null || msg.isEmpty() ? "（无）" : msg).append("\n\n");
+            sb.append("—— 本次堆栈（前 80 行）——\n");
+            sb.append(CrashLogger.format(t, 80));
+            String current = CrashLogger.readCrash();
+            if (previousCrash != null && !previousCrash.trim().isEmpty()
+                    && !isKnownFixedCrash(previousCrash)
+                    && (current.isEmpty() || !previousCrash.equals(current))) {
+                sb.append("\n\n—— 上次崩溃记录 ——\n");
+                sb.append(limitLines(previousCrash, 60));
+            }
+            sb.append("\n\n崩溃记录文件:\n").append(CrashLogger.crashPath());
+            sb.append("\n\n请把屏幕截图发给开发者");
+
+            ScrollView sv = new ScrollView(this);
+            sv.setBackgroundColor(0xFF1B1B1B);
+            sv.setFillViewport(true);
+            TextView tv = new TextView(this);
+            tv.setText(sb.toString());
+            tv.setTextColor(0xFFE8E8E8);
+            tv.setTextSize(12);
+            tv.setTypeface(Typeface.MONOSPACE);
+            tv.setTextIsSelectable(true);
+            int pad = Math.round(getResources().getDisplayMetrics().density * 16f);
+            tv.setPadding(pad, pad, pad, pad);
+            sv.addView(tv, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            try {
+                setContentView(sv);
+            } catch (Throwable showError) {
+                Log.e("ShiYuan", "显示错误页失败", showError);
+            }
+        } catch (Throwable showError) {
+            try { Log.e("ShiYuan", "构造错误页失败", showError); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static boolean isKnownFixedCrash(String text) {
+        return text != null && text.contains("FrameLayout cannot be cast to android.widget.LinearLayout");
+    }
+
+    /** 上次运行留下崩溃记录时，在正常启动后弹窗展示；首次正常启动不会弹窗。 */
+    private void showLastCrashIfAny() {
+        try {
+            if (!CrashLogger.hasCrash()) return;
+            String text = CrashLogger.readCrash();
+            if (text == null || text.trim().isEmpty()) {
+                CrashLogger.clearCrash();
+                return;
+            }
+            if (isKnownFixedCrash(text)) {
+                CrashLogger.clearCrash();
+                return;
+            }
+            TextView tv = new TextView(this);
+            tv.setText("文件: " + CrashLogger.crashPath() + "\n\n" + limitLines(text, 200));
+            tv.setTextSize(11);
+            tv.setTypeface(Typeface.MONOSPACE);
+            tv.setTextColor(0xFFE8E8E8);
+            tv.setBackgroundColor(0xFF141414);
+            tv.setTextIsSelectable(true);
+            int pad = dp(12);
+            tv.setPadding(pad, pad, pad, pad);
+            ScrollView sv = new ScrollView(this);
+            sv.addView(tv);
+            new AlertDialog.Builder(this)
+                .setTitle("上次启动崩溃记录")
+                .setView(sv)
+                .setPositiveButton("知道了", (d, w) -> CrashLogger.clearCrash())
+                .setNegativeButton("保留", null)
+                .show();
+        } catch (Throwable t) {
+            try { Log.e("ShiYuan", "显示上次崩溃记录失败", t); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static String limitLines(String s, int maxLines) {
+        if (s == null) return "";
+        String[] lines = s.split("\\r?\\n");
+        if (lines.length <= maxLines) return s;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < maxLines; i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(lines[i]);
+        }
+        sb.append("\n…（还有 ").append(lines.length - maxLines).append(" 行）");
+        return sb.toString();
+    }
+
+    private JSONObject defaultKit() {
+        try {
+            JSONObject k = new JSONObject();
+            k.put("types", new JSONArray().put("text").put("image"));
+            k.put("pages", 0);
+            k.put("episodes", false);
+            k.put("textFirstPageOnly", true);
+            k.put("httpsImg", true);
+            k.put("sel", new JSONObject());
+            k.put("attr", new JSONObject());
+            k.put("extra", new JSONArray());
+            k.put("follow", new JSONObject().put("jump", 1).put("line", 1).put("auto", true));
+            return k;
+        } catch (Exception e) { return new JSONObject(); }
+    }
+
+    private int dp(int v) { return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics())); }
+    private int color(int id) { return getResources().getColor(id); }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    private void setStatus(String s) { topStatus.setText(s); }
+    private Map<String, String> rules() { return "book".equals(mode) ? bookRules : rssRules; }
+
+    private void setupWebView() {
+        tabClient = new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleWebNavigation(view, url);
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request == null || !request.isForMainFrame()) return false;
+                String url = request.getUrl() == null ? null : request.getUrl().toString();
+                if (picking && view == webView) return true;
+                if (!interact || !allowJump) {
+                    if (view == webView) toast("交互模式或网页跳转已关闭");
+                    return true;
+                }
+                String method = request.getMethod();
+                if (method != null && !"GET".equalsIgnoreCase(method)) return false;
+                return handleWebNavigation(view, url);
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                try {
+                    if (request != null && request.getUrl() != null) {
+                        String u = request.getUrl().toString();
+                        String host = hostOf(u).toLowerCase(Locale.US);
+                        Map<String, String> hs = request.getRequestHeaders();
+                        if (!host.isEmpty() && hs != null && !hs.isEmpty()) {
+                            Map<String, String> lower = new LinkedHashMap<>();
+                            for (Map.Entry<String, String> e : hs.entrySet()) {
+                                if (e.getKey() == null || e.getValue() == null) continue;
+                                lower.put(e.getKey().toLowerCase(Locale.US), e.getValue());
+                            }
+                            if (request.isForMainFrame()) {
+                                capturedReqHeaders.put(host, lower);
+                            } else {
+                                Map<String, String> cur = capturedReqHeaders.get(host);
+                                if (cur == null) {
+                                    cur = new LinkedHashMap<>();
+                                    Map<String, String> prev = capturedReqHeaders.putIfAbsent(host, cur);
+                                    if (prev != null) cur = prev;
+                                }
+                                synchronized (cur) {
+                                    for (Map.Entry<String, String> e : lower.entrySet()) {
+                                        String k = e.getKey();
+                                        if (k == null || skipCapturedHeader(k) || cur.containsKey(k)) continue;
+                                        cur.put(k, e.getValue());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+                return null;
+            }
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                WebTab tab = tabFor(view);
+                if (tab == null) return;
+                tab.loading = true;
+                tab.status = "加载中…";
+                updateTabUrl(tab, url);
+                if (bridgeNetJs == null) bridgeNetJs = readAsset("bridge_net.js");
+                if (bridgeNetJs != null && !bridgeNetJs.isEmpty()) {
+                    try { view.evaluateJavascript(bridgeNetJs, null); } catch (Exception ignored) {}
+                }
+                if (view == webView) {
+                    resetBridgeState();
+                    webProgress.setVisibility(View.VISIBLE);
+                    webPlaceholder.setVisibility(View.GONE);
+                    setStatus("加载中…");
+                }
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                WebTab tab = tabFor(view);
+                if (tab == null) return;
+                tab.loading = false;
+                String u = view.getUrl();
+                updateTabUrl(tab, u != null && !u.isEmpty() ? u : url);
+                tab.title = view.getTitle() == null ? "" : view.getTitle();
+                tab.status = tabStatus(tab);
+                if (view == webView) {
+                    webProgress.setVisibility(View.GONE);
+                    currentUrl = tab.url;
+                    baseUrl = tab.baseUrl;
+                    pageTitle = tab.title;
+                    pageBytes = tab.bytes;
+                    charset = tab.charset;
+                    urlInput.setText(tab.url);
+                    setStatus(tab.status);
+                    injectBridge();
+                    ensureBridgeModule("net", () -> {});
+                    if ("edit".equals(panel)) refreshRulePreviews();
+                }
+            }
+            @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                WebTab tab = tabFor(view);
+                if (tab != null) updateTabUrl(tab, url);
+            }
+            @Override public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                WebTab tab = tabFor(view);
+                if (tab != null) {
+                    tab.loading = false;
+                    tab.status = "加载失败";
+                }
+                if (view == webView) {
+                    webProgress.setVisibility(View.GONE);
+                    setStatus("加载失败");
+                    toast("加载失败：" + description);
+                }
+            }
+        };
+        tabChrome = new WebChromeClient() {
+            @Override public void onProgressChanged(WebView view, int newProgress) {
+                if (newProgress >= 100 && view == webView) {
+                    webProgress.setVisibility(View.GONE);
+                    String u = view.getUrl();
+                    if (u != null && !u.isEmpty()) {
+                        WebTab tab = tabFor(view);
+                        if (tab != null) updateTabUrl(tab, u);
+                    }
+                    if (!bridgeInjected) injectBridge();
+                }
+            }
+        };
+        configureWebView(webView);
+    }
+    private boolean handleWebNavigation(WebView view, String url) {
+        WebTab tab = tabFor(view);
+        if (tab == null) return true;
+        if (picking && view == webView) return true;
+        if (!interact || !allowJump) {
+            if (view == webView) toast("交互模式或网页跳转已关闭");
+            return true;
+        }
+        if (url == null) return true;
+        if (!url.matches("(?i)^https?://.*")) return false;
+        if (view != webView) return false;
+        if (tab.loading) return false;
+        loadUrl(url, true);
+        return true;
+    }
+    private void configureWebView(WebView v) {
+        WebSettings ws = v.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setDatabaseEnabled(true);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        ws.setLoadWithOverviewMode(true);
+        ws.setUseWideViewPort(true);
+        ws.setSupportZoom(true);
+        ws.setBuiltInZoomControls(false);
+        ws.setDisplayZoomControls(false);
+        ws.setJavaScriptCanOpenWindowsAutomatically(false);
+        ws.setMediaPlaybackRequiresUserGesture(true);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        ws.setUserAgentString(DEFAULT_UA);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(v, true);
+        v.addJavascriptInterface(new JsBridge(), "ShiYuan");
+        v.setBackgroundColor(0xFFFFFFFF);
+        v.setWebViewClient(tabClient);
+        v.setWebChromeClient(tabChrome);
+    }
+    private WebTab activeTab() {
+        if (tabIndex < 0 || tabIndex >= tabs.size()) return null;
+        return tabs.get(tabIndex);
+    }
+    private WebTab tabFor(WebView view) {
+        for (WebTab t : tabs) if (t.view == view) return t;
+        return null;
+    }
+    private void updateTabUrl(WebTab tab, String url) {
+        if (tab == null || url == null) return;
+        String u = url.trim();
+        if (u.isEmpty() || u.startsWith("about:")) return;
+        tab.url = u;
+        tab.baseUrl = u;
+        if (tab == activeTab()) {
+            currentUrl = u;
+            baseUrl = u;
+            if (!u.equals(String.valueOf(urlInput.getText()))) urlInput.setText(u);
+            if (bridgeInjected) syncBridge();
+        }
+    }
+    private String tabStatus(WebTab tab) {
+        String st = ("live".equals(previewMode) || "render".equals(fetchMode)) ? ("render".equals(fetchMode) ? "渲染" : "直出") : ("snap".equals(previewMode) ? "快照" : "原样");
+        if (tab.bytes > 0 && !"live".equals(previewMode) && !"render".equals(fetchMode)) st += " · " + (tab.bytes / 1024) + " KB · " + tab.charset;
+        if (tab.title != null && !tab.title.isEmpty()) st += " · " + tab.title;
+        return st;
+    }
+    private void activateTab(WebTab tab, boolean prepareBridge) {
+        if (tab == null) return;
+        for (WebTab t : tabs) t.view.setVisibility(t == tab ? View.VISIBLE : View.GONE);
+        int idx = tabs.indexOf(tab);
+        if (idx >= 0) tabIndex = idx;
+        webView = tab.view;
+        currentUrl = tab.url;
+        baseUrl = tab.baseUrl;
+        pageTitle = tab.title;
+        pageBytes = tab.bytes;
+        charset = tab.charset;
+        if (!tab.url.isEmpty()) urlInput.setText(tab.url);
+        webPlaceholder.setVisibility(tab.url.isEmpty() ? View.VISIBLE : View.GONE);
+        webProgress.setVisibility(tab.loading ? View.VISIBLE : View.GONE);
+        if (tab.status != null && !tab.status.isEmpty()) setStatus(tab.status);
+        resetBridgeState();
+        if (prepareBridge && !tab.loading) injectBridge();
+    }
+    private WebTab createTabAfterCurrent() {
+        while (tabs.size() > tabIndex + 1) {
+            WebTab gone = tabs.remove(tabs.size() - 1);
+            destroyTab(gone);
+        }
+        while (tabs.size() >= MAX_TABS && tabIndex > 0) {
+            WebTab gone = tabs.remove(0);
+            tabIndex--;
+            destroyTab(gone);
+        }
+        WebTab tab = new WebTab();
+        tab.view = new WebView(this);
+        configureWebView(tab.view);
+        tab.view.setVisibility(View.GONE);
+        webContainer.addView(tab.view, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        tabs.add(tabIndex < 0 ? 0 : tabIndex + 1, tab);
+        if (tabIndex < 0) tabIndex = 0; else tabIndex++;
+        return tab;
+    }
+    private void destroyTab(WebTab tab) {
+        if (tab == null) return;
+        try {
+            tab.view.stopLoading();
+            webContainer.removeView(tab.view);
+            tab.view.destroy();
+        } catch (Exception ignored) {}
+    }
+
+    private void setupNav() {
+        nav.removeAllViews();
+        navPrev = addNavItem(R.drawable.ic_nav_prev, "", 0.6f, () -> navGo(-1));
+        navSettings = addNavItem(R.drawable.ic_nav_settings, "设置", 1f, () -> { if ("settings".equals(panel)) showWeb(); else showSettings(); });
+        navEdit = addNavItem(R.drawable.ic_nav_edit, "编辑", 1f, () -> { if ("edit".equals(panel)) showWeb(); else openEditFromNav(); });
+        navDebug = addNavItem(R.drawable.ic_nav_debug, "调试", 1f, () -> {
+            if ("debug".equals(panel)) showWeb();
+            else showDebug();
+        });
+        navNext = addNavItem(R.drawable.ic_nav_next, "", 0.6f, () -> navGo(1));
+    }
+
+    private TextView addNavItem(int iconRes, String label, float weight, Runnable action) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight));
+        ImageView iconView = new ImageView(this);
+        iconView.setImageResource(iconRes);
+        iconView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        iconView.setColorFilter(color(R.color.sub));
+        iconView.setLayoutParams(new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView hintView = new TextView(this);
+        hintView.setText(label.isEmpty() ? "" : "再点返回");
+        hintView.setTextSize(8); hintView.setGravity(Gravity.CENTER);
+        hintView.setIncludeFontPadding(false);
+        hintView.setTextColor(color(R.color.label));
+        hintView.setVisibility(View.GONE);
+        TextView labelView = new TextView(this);
+        labelView.setText(label); labelView.setTextSize(11); labelView.setGravity(Gravity.CENTER);
+        labelView.setTextColor(color(R.color.sub));
+        box.addView(hintView); box.addView(iconView); box.addView(labelView);
+        box.setOnClickListener(v -> action.run());
+        NavItem item = new NavItem();
+        item.icon = iconView;
+        item.label = labelView;
+        item.hint = hintView;
+        box.setTag(item);
+        nav.addView(box);
+        return labelView;
+    }
+
+    private void setNavSelected(View selectedBox) {
+        boolean workspace = "edit".equals(panel) || "settings".equals(panel) || "debug".equals(panel);
+        for (int i = 0; i < nav.getChildCount(); i++) {
+            View child = nav.getChildAt(i);
+            Object tag = child.getTag();
+            if (tag instanceof NavItem) {
+                NavItem item = (NavItem) tag;
+                boolean on = child == selectedBox;
+                int c = color(on ? R.color.label : R.color.sub);
+                item.icon.setColorFilter(c);
+                item.label.setTextColor(c);
+                item.hint.setTextColor(color(R.color.label));
+                item.hint.setVisibility(on && workspace ? View.VISIBLE : View.GONE);
+            }
+        }
+    }
+    private View navBox(TextView label) { return label == null ? null : (View) label.getParent(); }
+
+    private void navGo(int d) {
+        int t = tabIndex + d;
+        if (t < 0 || t >= tabs.size()) { toast(d < 0 ? "没有上一个网页了" : "没有下一个网页了"); return; }
+        clearPick();
+        activateTab(tabs.get(t), true);
+        showWeb();
+    }
+
+    /** 控制主区域：只网页、只面板、或点选审核时的 5:5 分屏。 */
+    private void setSplitView(boolean showWeb, boolean showPanel) {
+        webContainer.setVisibility(showWeb ? View.VISIBLE : View.GONE);
+        panelContainer.setVisibility(showPanel ? View.VISIBLE : View.GONE);
+        boolean both = showWeb && showPanel;
+        splitDivider.setVisibility(both ? View.VISIBLE : View.GONE);
+        if (both) {
+            setWeight(webContainer, splitRatio);
+            setWeight(panelContainer, 1f - splitRatio);
+        } else if (showWeb) {
+            setWeight(webContainer, 1f);
+            setWeight(panelContainer, 0f);
+        } else if (showPanel) {
+            setWeight(webContainer, 0f);
+            setWeight(panelContainer, 1f);
+        }
+    }
+
+    private void setWeight(View v, float w) {
+        ViewGroup.LayoutParams raw = v.getLayoutParams();
+        if (raw instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) raw;
+            lp.height = 0;
+            lp.weight = w;
+            v.setLayoutParams(lp);
+        }
+    }
+
+    private void setSplitRatio(float r) {
+        splitRatio = Math.max(0.15f, Math.min(0.85f, r));
+        if (webContainer.getVisibility() == View.VISIBLE && panelContainer.getVisibility() == View.VISIBLE) {
+            setWeight(webContainer, splitRatio);
+            setWeight(panelContainer, 1f - splitRatio);
+        }
+    }
+
+    private void applyInspectorSplit() {
+        if (inspectorFull) setSplitView(false, true);
+        else setSplitView(true, true);
+    }
+
+    private void setupDivider() {
+        splitDivider.setClickable(true);
+        splitDivider.setOnTouchListener(new View.OnTouchListener() {
+            float startRawY;
+            float startRatio;
+            boolean moved;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startRawY = e.getRawY();
+                        startRatio = splitRatio;
+                        moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dy = e.getRawY() - startRawY;
+                        if (Math.abs(dy) > dp(2)) moved = true;
+                        int available = split.getHeight() - splitDivider.getHeight();
+                        if (available > 0) setSplitRatio(startRatio + dy / (float) available);
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (!moved) setSplitRatio(0.5f);
+                        prefs.edit().putFloat("splitRatio", splitRatio).apply();
+                        return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    /** 全屏浏览网页。正在拾取时保留顶部提示条，等待点击元素。 */
+    private void showWeb() {
+        panel = "web";
+        setSplitView(true, false);
+        setNavSelected(null);
+        banner.setVisibility(picking ? View.VISIBLE : View.GONE);
+        WebTab tab = activeTab();
+        boolean empty = tab == null || tab.url.isEmpty();
+        webPlaceholder.setVisibility(empty ? View.VISIBLE : View.GONE);
+        webProgress.setVisibility(tab != null && tab.loading ? View.VISIBLE : View.GONE);
+    }
+
+    /** 关闭审核页但保留当前拾取状态，回到全屏网页继续点元素。 */
+    private void closeInspector() {
+        if (!"inspector".equals(panel)) return;
+        inspectorFull = false;
+        pickInfo = null;
+        treeExpanded.clear();
+        try {
+            webView.evaluateJavascript("var a=document.querySelectorAll('.rp-ins-hl');for(var i=0;i<a.length;i++){a[i].classList.remove('rp-ins-hl');}", null);
+        } catch (Exception ignored) {}
+        showWeb();
+    }
+
+    private void showHome() {
+        panel = "home";
+        clearPick();
+        setSplitView(false, true);
+        panelContainer.removeAllViews();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(20), dp(16), dp(20), dp(16));
+        TextView title = new TextView(this);
+        title.setText("拾源"); title.setTextSize(24); title.setTextColor(color(R.color.white)); title.setGravity(Gravity.CENTER);
+        box.addView(title);
+        TextView sub = new TextView(this);
+        sub.setText("在网页上点选元素，生成阅读书源 / 订阅源"); sub.setTextSize(12); sub.setTextColor(color(R.color.sub)); sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, dp(6), 0, dp(12));
+        box.addView(sub);
+        Button b1 = makeBigButton("订阅源", true, v -> startEdit("rss"));
+        Button b2 = makeBigButton("书源", false, v -> startEdit("book"));
+        Button b3 = makeBigButton("导入源", false, v -> importDialog());
+        box.addView(b1); box.addView(b2); box.addView(b3);
+        TextView hint = new TextView(this);
+        hint.setText("先在上方输入网址，再选择类型"); hint.setTextSize(11); hint.setTextColor(color(R.color.sub)); hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(10), 0, 0);
+        box.addView(hint);
+        panelContainer.addView(box);
+        setNavSelected(null);
+        WebTab tab = activeTab();
+        webPlaceholder.setVisibility((tab == null || tab.url.isEmpty()) ? View.VISIBLE : View.GONE);
+        banner.setVisibility(View.GONE);
+    }
+
+    private Button makeBigButton(String text, boolean primary, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(text); b.setTextSize(14); b.setTextColor(color(R.color.white)); b.setAllCaps(false);
+        b.setBackgroundResource(primary ? R.drawable.bg_panel_button_primary : R.drawable.bg_panel_button);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        lp.topMargin = dp(6);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private String normalizeUrl(String raw) {
+        String u = raw == null ? "" : raw.trim();
+        if (u.isEmpty()) return "";
+        if (!u.matches("(?i)^https?://.*")) u = "http://" + u;
+        return u;
+    }
+    private String hostOf(String u) {
+        try { return new URL(u).getHost(); } catch (Exception e) { return u.replaceAll("(?i)^https?://", "").split("/")[0]; }
+    }
+    private String originOf(String u) {
+        try { URL x = new URL(u); return x.getProtocol() + "://" + x.getHost() + (x.getPort() > 0 ? ":" + x.getPort() : "") + "/"; }
+        catch (Exception e) { return u; }
+    }
+    private String guessName(String host) {
+        String h = host == null ? "" : host.toLowerCase();
+        h = h.replaceFirst("^www\\.", "");
+        return h.isEmpty() ? "拾源" : h;
+    }
+
+    private void startEdit(String m) {
+        String u = normalizeUrl(urlInput.getText().toString());
+        if (u.isEmpty()) { toast("请先填写网址"); return; }
+        mode = m;
+        group = "basic";
+        String h = hostOf(u);
+        String stored = "rss".equals(m) ? rssRules.get("sourceUrl") : bookRules.get("bookSourceUrl");
+        String prev = (stored == null || stored.isEmpty()) ? null : hostOf(stored);
+        if (prev == null || !prev.equals(h) || rules().isEmpty()) {
+            rules().clear();
+            if ("rss".equals(m)) {
+                rssRules.put("sourceName", guessName(h));
+                rssRules.put("sourceUrl", u);
+            } else {
+                bookRules.put("bookSourceName", guessName(h));
+                bookRules.put("bookSourceUrl", originOf(u));
+            }
+        } else {
+            if ("rss".equals(m)) rssRules.put("sourceUrl", u);
+            else bookRules.put("bookSourceUrl", originOf(u));
+        }
+        urlInput.setText(u);
+        loadUrl(u, true);
+        showEdit();
+        saveState();
+    }
+
+    private void openEditFromNav() {
+        if (currentUrl.isEmpty()) { toast("请先填写网址"); return; }
+        if (rules().isEmpty()) { startEdit(mode); return; }
+        showEdit();
+    }
+
+    private Field[] fieldsFor(String m, String g) {
+        if ("rss".equals(m)) {
+            switch (g) {
+                case "list": return RSS_LIST;
+                case "webview": return RSS_WEBVIEW;
+                case "advanced": return RSS_ADVANCED;
+                default: return RSS_BASIC;
+            }
+        }
+        switch (g) {
+            case "search": return BOOK_SEARCH;
+            case "explore": return BOOK_EXPLORE;
+            case "info": return BOOK_INFO;
+            case "toc": return BOOK_TOC;
+            case "content": return BOOK_CONTENT;
+            default: return BOOK_BASIC;
+        }
+    }
+    private String[] tabsFor(String m) { return "rss".equals(m) ? RSS_TABS : BOOK_TABS; }
+    private String[] tabNamesFor(String m) { return "rss".equals(m) ? RSS_TAB_NAMES : BOOK_TAB_NAMES; }
+
+    private void showEdit() {
+        panel = "edit";
+        rulePreviewViews.clear();
+        rulePreviewFields.clear();
+        rulePreviewGen++;
+        clearPick();
+        setSplitView(false, true);
+        setNavSelected(navBox(navEdit));
+        panelContainer.removeAllViews();
+        LinearLayout rootBox = new LinearLayout(this);
+        rootBox.setOrientation(LinearLayout.VERTICAL);
+        rootBox.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setBackgroundColor(color(R.color.title));
+        head.setPadding(dp(10), 0, dp(8), 0);
+        head.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        TextView title = new TextView(this);
+        title.setText("rss".equals(mode) ? "编辑订阅源" : "编辑书源");
+        title.setTextSize(15); title.setTextColor(color(R.color.white));
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView backWeb = headButton("‹ 网页");
+        backWeb.setOnClickListener(v -> showWeb());
+        head.addView(backWeb);
+        head.addView(title);
+        TextView sw = headButton("⇄");
+        sw.setOnClickListener(v -> {
+            mode = "book".equals(mode) ? "rss" : "book";
+            group = "basic";
+            String cur = currentUrl.isEmpty() ? urlInput.getText().toString() : currentUrl;
+            if (!cur.isEmpty()) {
+                String h = hostOf(cur);
+                if ("rss".equals(mode) && rssRules.isEmpty()) {
+                    rssRules.put("sourceName", guessName(h));
+                    rssRules.put("sourceUrl", normalizeUrl(cur));
+                }
+                if ("book".equals(mode) && bookRules.isEmpty()) {
+                    bookRules.put("bookSourceName", guessName(h));
+                    bookRules.put("bookSourceUrl", originOf(cur));
+                }
+            }
+            showEdit();
+        });
+        head.addView(sw);
+        TextView home = headButton("⌂");
+        home.setOnClickListener(v -> showHome());
+        head.addView(home);
+        rootBox.addView(head);
+
+        LinearLayout checks = new LinearLayout(this);
+        checks.setOrientation(LinearLayout.HORIZONTAL);
+        checks.setGravity(Gravity.CENTER_VERTICAL);
+        checks.setPadding(dp(12), dp(4), dp(12), dp(4));
+        CheckBox cEnabled = makeCheck("启用", enabled, v -> { enabled = v; saveSettings(); });
+        checks.addView(cEnabled);
+        if ("rss".equals(mode)) {
+            CheckBox cSingle = makeCheck("单 URL", singleUrl, v -> { singleUrl = v; saveSettings(); });
+            checks.addView(cSingle);
+        }
+        CheckBox cCookie = makeCheck("Cookie.Jar", cookieJar, v -> { cookieJar = v; saveSettings(); });
+        checks.addView(cCookie);
+        rootBox.addView(checks);
+
+        final String[] tabs = tabsFor(mode);
+        final String[] names = tabNamesFor(mode);
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setBackgroundColor(0xFF1F1F1F);
+        for (int i = 0; i < tabs.length; i++) {
+            final String tg = tabs[i];
+            TextView tv = new TextView(this);
+            tv.setText(names[i]); tv.setTextSize(12); tv.setGravity(Gravity.CENTER);
+            tv.setPadding(dp(4), dp(9), dp(4), dp(9));
+            tv.setTextColor(tg.equals(group) ? color(R.color.white) : color(R.color.sub));
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            tv.setOnClickListener(v -> { group = tg; showEdit(); });
+            tabRow.addView(tv);
+        }
+        rootBox.addView(tabRow);
+
+        ScrollView scroll = new ScrollView(this);
+        fieldsScroll = scroll;
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        LinearLayout fieldsBox = new LinearLayout(this);
+        fieldsBox.setOrientation(LinearLayout.VERTICAL);
+        fieldsBox.setPadding(dp(12), dp(4), dp(12), dp(8));
+        Field[] fields = fieldsFor(mode, group);
+        for (Field f : fields) fieldsBox.addView(makeFieldRow(f));
+        if ("rss".equals(mode) && "webview".equals(group)) fieldsBox.addView(buildKitBox());
+        scroll.addView(fieldsBox);
+        rootBox.addView(scroll);
+
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setBackgroundColor(color(R.color.footer));
+        foot.setPadding(dp(8), dp(7), dp(8), dp(7));
+        Button bJson = smallButton("预览 JSON");
+        bJson.setOnClickListener(v -> showJsonDialog());
+        Button bCopy = smallButton("复制");
+        bCopy.setOnClickListener(v -> copyJson());
+        Button bExport = smallButton("导出");
+        bExport.setOnClickListener(v -> exportJson());
+        foot.addView(bJson); foot.addView(bCopy); foot.addView(bExport);
+        rootBox.addView(foot);
+
+        panelContainer.addView(rootBox);
+        syncBridge();
+        refreshRulePreviews();
+        if (scrollKit) {
+            scrollKit = false;
+            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    private TextView headButton(String text) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextSize(15); t.setTextColor(color(R.color.white));
+        t.setPadding(dp(7), dp(5), dp(7), dp(5));
+        t.setBackgroundResource(R.drawable.bg_panel_button);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(6);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private CheckBox makeCheck(String text, boolean checked, BoolCb l) {
+        CheckBox c = new CheckBox(this);
+        c.setText(text); c.setTextSize(12); c.setTextColor(color(R.color.txt));
+        c.setChecked(checked);
+        c.setPadding(0, dp(4), dp(12), dp(4));
+        c.setOnCheckedChangeListener((b, v) -> l.on(v));
+        return c;
+    }
+
+    private View makeFieldRow(Field f) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(7), dp(2), dp(8));
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        SpannableStringBuilder label = new SpannableStringBuilder(f.label + " (" + f.key + ")");
+        int start = f.label.length() + 2;
+        label.setSpan(new ForegroundColorSpan(0xFFB0764A), start, label.length(), 0);
+        TextView tvLabel = new TextView(this);
+        tvLabel.setText(label); tvLabel.setTextSize(13); tvLabel.setTextColor(color(R.color.label));
+        left.addView(tvLabel);
+        String v = rules().get(f.key);
+        TextView tvVal = new TextView(this);
+        tvVal.setTextSize(12);
+        tvVal.setTypeface(Typeface.MONOSPACE);
+        tvVal.setLineSpacing(0, 1.25f);
+        if (v == null || v.isEmpty()) {
+            tvVal.setText(isValueKind(f.kind) ? "（点此编辑）" : "（点此选择功能 → 回网页点元素）");
+            tvVal.setTextColor(0xFF6D6D6D);
+            tvVal.setTypeface(Typeface.DEFAULT);
+        } else {
+            String show = v;
+            if ("ruleContent".equals(f.key) && v.length() > 400) show = v.substring(0, 400) + "…";
+            tvVal.setText(show);
+            tvVal.setTextColor(color(R.color.txt));
+        }
+        left.addView(tvVal);
+        if (hasRulePreview(f, v)) {
+            TextView pv = new TextView(this);
+            pv.setText("抓取: 读取中…");
+            pv.setTextSize(10);
+            pv.setTextColor(color(R.color.sub));
+            pv.setSingleLine(true);
+            pv.setEllipsize(TextUtils.TruncateAt.END);
+            pv.setPadding(0, dp(2), 0, 0);
+            left.addView(pv);
+            rulePreviewViews.put(f.key, pv);
+            rulePreviewFields.add(f);
+        }
+        row.addView(left);
+        if (isPickKind(f.kind, f.key)) {
+            TextView auto = new TextView(this);
+            auto.setText("自动");
+            auto.setTextSize(11);
+            auto.setTextColor(color(R.color.label));
+            auto.setPadding(dp(6), dp(8), dp(6), dp(8));
+            auto.setOnClickListener(vw -> autoPickField(f));
+            row.addView(auto);
+        }
+        if ("header".equals(f.kind)) {
+            TextView extract = new TextView(this);
+            extract.setText("提取");
+            extract.setTextSize(11);
+            extract.setTextColor(color(R.color.label));
+            extract.setPadding(dp(6), dp(8), dp(6), dp(8));
+            extract.setOnClickListener(vw -> extractPageHeaders(f));
+            row.addView(extract);
+        }
+        TextView edit = new TextView(this);
+        edit.setText("✎"); edit.setTextSize(14); edit.setTextColor(color(R.color.accent));
+        edit.setPadding(dp(8), dp(8), dp(8), dp(8));
+        edit.setOnClickListener(vw -> editFieldDialog(f));
+        row.addView(edit);
+        row.setOnClickListener(vw -> {
+            if (isPickKind(f.kind, f.key)) beginPick(f.key, f.kind, f.label);
+            else editFieldDialog(f);
+        });
+        wrap.addView(row);
+        View line = new View(this);
+        line.setBackgroundColor(color(R.color.line));
+        line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        wrap.addView(line);
+        return wrap;
+    }
+
+    private boolean hasRulePreview(Field f, String rule) {
+        return f != null && rule != null && !rule.trim().isEmpty()
+                && f.key != null && f.key.startsWith("rule");
+    }
+
+    private void refreshRulePreviews() {
+        if (rulePreviewViews.isEmpty() || rulePreviewFields.isEmpty()) return;
+        final int gen = ++rulePreviewGen;
+        if (currentUrl == null || currentUrl.trim().isEmpty()) {
+            for (TextView tv : rulePreviewViews.values()) tv.setText("抓取: 请先打开网页");
+            return;
+        }
+        JSONArray entries = new JSONArray();
+        for (Field f : rulePreviewFields) {
+            String rule = rules().get(f.key);
+            if (rule == null || rule.trim().isEmpty()) continue;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("key", f.key);
+                o.put("kind", f.kind);
+                o.put("rule", rule);
+                entries.put(o);
+            } catch (Exception ignored) {}
+        }
+        if (entries.length() == 0) return;
+        evalJsModule("pick", "window.__SY && window.__SY.previewRules ? window.__SY.previewRules("
+                + JSONObject.quote(entries.toString()) + ") : '{}'", value -> {
+            if (gen != rulePreviewGen || !"edit".equals(panel)) return;
+            boolean any = false;
+            try {
+                JSONObject o = new JSONObject(value);
+                JSONArray results = o.optJSONArray("results");
+                if (results != null) {
+                    for (int i = 0; i < results.length(); i++) {
+                        JSONObject r = results.optJSONObject(i);
+                        if (r == null) continue;
+                        TextView tv = rulePreviewViews.get(r.optString("key", ""));
+                        if (tv == null) continue;
+                        String summary = r.optString("summary", "");
+                        tv.setText(summary.isEmpty() ? "抓取: 未命中" : summary);
+                        any = true;
+                    }
+                }
+            } catch (Exception ignored) {}
+            if (!any) {
+                for (TextView tv : rulePreviewViews.values()) tv.setText("抓取: 读取失败");
+            }
+        });
+    }
+
+    private boolean isValueKind(String kind) {
+        return "name".equals(kind) || "url".equals(kind) || "text".equals(kind) || "header".equals(kind)
+            || "js".equals(kind) || "searchUrl".equals(kind) || "bool".equals(kind);
+    }
+    private boolean isPickKind(String kind, String key) {
+        if ("ruleContent".equals(key) && "rss".equals(mode)) return false;
+        return "list".equals(kind) || "title".equals(kind) || "link".equals(kind) || "image".equals(kind)
+            || "date".equals(kind) || "desc".equals(kind) || "next".equals(kind) || "content".equals(kind)
+            || "video".equals(kind) || "category".equals(kind) || "exploreUrl".equals(kind);
+    }
+
+    private void editFieldDialog(Field f) {
+        final EditText et = new EditText(this);
+        et.setText(rules().get(f.key) == null ? "" : rules().get(f.key));
+        et.setTextColor(color(R.color.txt));
+        et.setTextSize(12);
+        et.setTypeface(Typeface.MONOSPACE);
+        boolean multi = "header".equals(f.kind) || "js".equals(f.kind) || "content".equals(f.kind)
+            || "list".equals(f.kind) || "title".equals(f.kind) || "link".equals(f.kind) || "image".equals(f.kind)
+            || "date".equals(f.kind) || "desc".equals(f.kind) || "next".equals(f.kind) || "category".equals(f.kind)
+            || "exploreUrl".equals(f.kind) || "searchUrl".equals(f.kind) || "text".equals(f.kind) && f.key.contains("Comment");
+        et.setInputType(multi ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE) : InputType.TYPE_CLASS_TEXT);
+        et.setMinLines(multi ? 4 : 1);
+        et.setGravity(Gravity.TOP | Gravity.START);
+        int pad = dp(12);
+        et.setPadding(pad, pad, pad, pad);
+        et.setBackgroundResource(R.drawable.bg_input);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+        box.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, multi ? dp(180) : dp(52)));
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+            .setTitle(f.label + " (" + f.key + ")")
+            .setView(box)
+            .setPositiveButton("确定", (d, w) -> { rules().put(f.key, et.getText().toString()); saveState(); showEdit(); })
+            .setNegativeButton("取消", null);
+        if ("header".equals(f.kind)) {
+            b.setNeutralButton("默认请求头", (d, w) -> {
+                try {
+                    JSONObject h = new JSONObject();
+                    h.put("User-Agent", DEFAULT_UA);
+                    rules().put(f.key, h.toString()); saveState(); showEdit();
+                    toast("已填入默认请求头");
+                } catch (Exception ignored) {}
+            });
+        } else if ("searchUrl".equals(f.kind)) {
+            b.setNeutralButton("检测搜索表单", (d, w) -> detectSearchUrl(f));
+        }
+        b.show();
+    }
+
+    private void detectSearchUrl(Field f) {
+        if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
+        evalJsModule("search", "(window.__SY && window.__SY.detectSearchUrl) ? window.__SY.detectSearchUrl() : ''", value -> {
+            String s = value;
+            if (s != null && !s.isEmpty()) { rules().put(f.key, s); saveState(); showEdit(); toast("已检测到搜索地址"); }
+            else toast("没检测到搜索表单，请手动填写");
+        });
+    }
+
+    private Button smallButton(String text) {
+        Button b = new Button(this);
+        b.setText(text); b.setTextSize(12); b.setTextColor(color(R.color.white)); b.setAllCaps(false);
+        b.setBackgroundResource("导出".equals(text) ? R.drawable.bg_panel_button_primary : R.drawable.bg_panel_button);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(36), 1);
+        lp.leftMargin = dp(3); lp.rightMargin = dp(3);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private boolean kitHasType(String t) {
+        JSONArray a = kit.optJSONArray("types");
+        if (a == null) return false;
+        for (int i = 0; i < a.length(); i++) if (t.equals(a.optString(i))) return true;
+        return false;
+    }
+    private void kitToggleType(String t) {
+        try {
+            JSONArray old = kit.optJSONArray("types");
+            List<String> list = new ArrayList<>();
+            boolean has = false;
+            if (old != null) for (int i = 0; i < old.length(); i++) {
+                String v = old.optString(i);
+                if (t.equals(v)) has = true; else list.add(v);
+            }
+            if (!has) list.add(t);
+            JSONArray n = new JSONArray();
+            for (String v : list) n.put(v);
+            kit.put("types", n);
+        } catch (Exception ignored) {}
+    }
+    private String kitSel(String sub) {
+        JSONObject o = kit.optJSONObject("sel");
+        return o == null ? "" : o.optString(sub, "");
+    }
+    private String kitAttr(String sub) {
+        JSONObject o = kit.optJSONObject("attr");
+        return o == null ? "" : o.optString(sub, "");
+    }
+    private JSONArray kitExtras() {
+        JSONArray a = kit.optJSONArray("extra");
+        if (a == null) { a = new JSONArray(); try { kit.put("extra", a); } catch (Exception ignored) {} }
+        return a;
+    }
+    private JSONObject kitExtraAt(int idx) {
+        JSONArray a = kitExtras();
+        if (idx < 0 || idx >= a.length()) return null;
+        return a.optJSONObject(idx);
+    }
+    private boolean kitExtraHas(String type) {
+        JSONArray a = kitExtras();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject e = a.optJSONObject(i);
+            if (e != null && type.equals(e.optString("type", "")) && !e.optString("sel", "").isEmpty()) return true;
+        }
+        return false;
+    }
+    private String kitTypeName(String type) {
+        if ("text".equals(type)) return "文字";
+        if ("image".equals(type)) return "图片";
+        if ("video".equals(type)) return "视频";
+        return type;
+    }
+    private boolean updateKitExtraSelection(int idx, String sel, String attr) {
+        JSONObject e = kitExtraAt(idx);
+        if (e == null) return false;
+        try {
+            e.put("sel", sel == null ? "" : sel);
+            if (attr != null && !attr.isEmpty()) e.put("attr", attr); else e.remove("attr");
+            return true;
+        } catch (Exception ex) { return false; }
+    }
+    private void kitClear(String sub) {
+        try {
+            JSONObject o = kit.optJSONObject("sel"); if (o != null) o.remove(sub);
+            JSONObject a = kit.optJSONObject("attr"); if (a != null) a.remove(sub);
+        } catch (Exception ignored) {}
+    }
+    private boolean isKitRule() {
+        String rc = rules().get("ruleContent");
+        return rc != null && rc.contains("拾源·通用正文规则");
+    }
+    private String kitDescription() {
+        StringBuilder sb = new StringBuilder();
+        if (kitHasType("text")) sb.append("文字 ");
+        if (kitHasType("image")) sb.append("图片 ");
+        if (kitHasType("video")) sb.append("视频 ");
+        if (sb.length() == 0) sb.append("未选类型 ");
+        sb.append("· 选集 ").append(kit.optBoolean("episodes") ? "开" : "关");
+        sb.append(" · 分页 ").append(kit.optInt("pages", 0) > 1 ? kit.optInt("pages") : "关");
+        int ec = kitExtras().length();
+        if (ec > 0) sb.append(" · 附加 ").append(ec).append(" 条");
+        return sb.toString();
+    }
+    private void kitChanged(boolean regen) {
+        saveState();
+        String rc = rules().get("ruleContent");
+        boolean auto = regen && (rc == null || rc.isEmpty() || rc.contains("拾源·通用正文规则"));
+        if (auto) generateKitRule();
+        else { scrollKit = true; showEdit(); }
+    }
+    private void generateKitRule() {
+        try {
+            final String cfg = kit.toString();
+            evalJsModule("kit", "window.__SY && window.__SY.buildContent(" + JSONObject.quote(cfg) + ")", rule -> {
+                if (rule == null || rule.isEmpty()) { toast("生成内容规则失败"); return; }
+                rules().put("ruleContent", rule);
+                String desc = rules().get("ruleDescription");
+                if (desc != null && !desc.isEmpty()) {
+                    rules().remove("ruleDescription");
+                    toast("已清空描述规则，否则阅读不会解析正文");
+                }
+                enableJs = true; loadBase = true;
+                clearPick(); saveState(); scrollKit = true; showEdit();
+                toast("已生成内容规则");
+            });
+        } catch (Exception e) { toast("生成内容规则失败：" + e.getMessage()); }
+    }
+    private String formatKitProbe(JSONObject p) {
+        if (p == null) return "";
+        if (!p.optBoolean("ok", false)) return p.optString("error", "未统计");
+        StringBuilder sb = new StringBuilder("命中 " + p.optInt("nodes", 0) + " 处");
+        int count = p.optInt("count", 0);
+        String unit = p.optString("unit", "");
+        if (count > 0 || !unit.isEmpty()) sb.append(" · ").append(count).append(" ").append(unit);
+        if (p.has("items") && p.optInt("items", 0) > 0) sb.append(" · 条目 ").append(p.optInt("items"));
+        String note = p.optString("note", "");
+        if (!note.isEmpty()) sb.append(" · ").append(note);
+        String sample = p.optString("sample", "");
+        if (!sample.isEmpty()) { if (sample.length() > 60) sample = sample.substring(0, 60) + "…"; sb.append(" · 样例 ").append(sample); }
+        int si = p.optInt("scriptImgs", 0);
+        if (si > 0) sb.append(" · 脚本图 ").append(si);
+        return sb.toString();
+    }
+    private void refreshKitStats() {
+        if (kitStats.isEmpty()) return;
+        final String follow = kit.optJSONObject("follow") == null ? "{}" : kit.optJSONObject("follow").toString();
+        for (Map.Entry<String, TextView> e : kitStats.entrySet()) {
+            final String key = e.getKey();
+            final TextView tv = e.getValue();
+            String type = key, sel;
+            if (key.startsWith("extra:")) {
+                int idx;
+                try { idx = Integer.parseInt(key.substring(6)); } catch (Exception ex) { continue; }
+                JSONObject ex = kitExtraAt(idx);
+                if (ex == null) continue;
+                type = ex.optString("type", "");
+                sel = ex.optString("sel", "");
+                if (!kitHasType(type)) continue;
+            } else {
+                sel = kitSel(key);
+            }
+            if (sel.isEmpty()) continue;
+            final String probeType = type, probeSel = sel;
+            evalJsModule("kit", "window.__SY && window.__SY.probeKit(" + JSONObject.quote(probeType) + "," + JSONObject.quote(probeSel) + "," + JSONObject.quote(follow) + ")", value -> {
+                try {
+                    JSONObject p = new JSONObject(value);
+                    tv.setText(formatKitProbe(p));
+                } catch (Exception ex) { tv.setText(""); }
+            });
+        }
+    }
+    private void chooseKitExtraType() {
+        final String[] keys = {"text", "image", "video"};
+        final String[] names = {"文字", "图片", "视频"};
+        new AlertDialog.Builder(this).setTitle("添加规则").setItems(names, (d, which) -> {
+            String type = keys[which];
+            if (!kitHasType(type)) kitToggleType(type);
+            JSONArray a = kitExtras();
+            try {
+                JSONObject e = new JSONObject();
+                e.put("type", type);
+                e.put("sel", "");
+                e.put("attr", "");
+                a.put(e);
+            } catch (Exception ignored) {}
+            saveState();
+            scrollKit = true;
+            showEdit();
+            beginPickExtra(a.length() - 1, type);
+        }).show();
+    }
+    private void beginPickExtra(int idx, String type) {
+        JSONObject e = kitExtraAt(idx);
+        if (e == null) return;
+        String label = kitTypeName(type) + "附加";
+        String kind = "text".equals(type) ? "content" : "image".equals(type) ? "image" : "video";
+        beginPick("kit." + type, kind, label, idx);
+    }
+    private void addKitExtrasSection(LinearLayout box) {
+        JSONArray extras = kitExtras();
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(2), dp(8), dp(2), dp(4));
+        TextView title = new TextView(this);
+        title.setText("附加规则");
+        title.setTextSize(12);
+        title.setTextColor(color(R.color.label));
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(title);
+        TextView add = new TextView(this);
+        add.setText("＋ 添加规则");
+        add.setTextSize(11);
+        add.setTextColor(color(R.color.white));
+        add.setGravity(Gravity.CENTER);
+        add.setPadding(dp(10), dp(5), dp(10), dp(5));
+        add.setBackgroundResource(R.drawable.bg_panel_button_primary);
+        add.setOnClickListener(v -> chooseKitExtraType());
+        head.addView(add);
+        box.addView(head);
+        TextView tip = new TextView(this);
+        tip.setText("同一类型可加多条；生成时全部合并，适合同一页多种加载方式");
+        tip.setTextSize(10);
+        tip.setTextColor(color(R.color.sub));
+        tip.setPadding(dp(2), 0, dp(2), dp(5));
+        box.addView(tip);
+        for (int i = 0; i < extras.length(); i++) {
+            JSONObject e = extras.optJSONObject(i);
+            if (e == null) continue;
+            final int idx = i;
+            final String type = e.optString("type", "");
+            String sel = e.optString("sel", "");
+            String at = e.optString("attr", "");
+            boolean enabled = kitHasType(type);
+            boolean hasSel = !sel.isEmpty();
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(2), dp(6), dp(2), dp(6));
+            TextView lab = new TextView(this);
+            lab.setText(kitTypeName(type) + " · 附加");
+            lab.setTextSize(11);
+            lab.setTextColor(enabled ? color(R.color.label) : color(R.color.sub));
+            lab.setLayoutParams(new LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT));
+            row.addView(lab);
+            TextView val = new TextView(this);
+            String show = hasSel ? sel + (at.isEmpty() ? "" : " @" + at) : (enabled ? "点这里到网页添加选择器" : "先勾「" + kitTypeName(type) + "」");
+            val.setText(show);
+            val.setTextSize(11);
+            val.setTypeface(Typeface.MONOSPACE);
+            val.setTextColor(hasSel && enabled ? color(R.color.txt) : 0xFF6D6D6D);
+            val.setSingleLine(true);
+            val.setEllipsize(TextUtils.TruncateAt.END);
+            val.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            row.addView(val);
+            TextView end = new TextView(this);
+            end.setText("✕");
+            end.setTextSize(13);
+            end.setTextColor(color(R.color.warn));
+            end.setPadding(dp(8), dp(3), dp(4), dp(3));
+            end.setOnClickListener(v -> {
+                try { extras.remove(idx); } catch (Exception ignored) {}
+                kitChanged(true);
+            });
+            row.addView(end);
+            row.setOnClickListener(v -> {
+                if (!kitHasType(type)) { toast("先勾「" + kitTypeName(type) + "」"); return; }
+                beginPickExtra(idx, type);
+            });
+            box.addView(row);
+            if (hasSel && enabled) {
+                TextView st = new TextView(this);
+                st.setTextSize(10);
+                st.setTextColor(color(R.color.sub));
+                st.setPadding(dp(96), 0, dp(2), dp(5));
+                box.addView(st);
+                kitStats.put("extra:" + idx, st);
+            }
+            View div = new View(this);
+            div.setBackgroundColor(color(R.color.line));
+            div.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            box.addView(div);
+        }
+    }
+
+    private View buildKitBox() {
+        kitStats.clear();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(2), dp(10), dp(2), dp(8));
+        TextView cap = new TextView(this);
+        cap.setText("网页点选 · 点哪个取哪个；没点的那项不会提取");
+        cap.setTextSize(11); cap.setTextColor(color(R.color.sub));
+        cap.setPadding(0, dp(2), 0, dp(6));
+        box.addView(cap);
+        LinearLayout hdrRow = new LinearLayout(this);
+        hdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        hdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        hdrRow.setPadding(0, dp(4), 0, dp(4));
+        TextView hdrLabel = new TextView(this);
+        hdrLabel.setText("请求头");
+        hdrLabel.setTextSize(12);
+        hdrLabel.setTextColor(color(R.color.label));
+        hdrLabel.setLayoutParams(new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
+        hdrRow.addView(hdrLabel);
+        TextView hdrVal = new TextView(this);
+        String hdrRaw = rules().get("header");
+        boolean hdrSet = hdrRaw != null && !hdrRaw.trim().isEmpty();
+        hdrVal.setText(hdrSet ? "已设置（可重新提取）" : "未设置");
+        hdrVal.setTextSize(11);
+        hdrVal.setTextColor(hdrSet ? color(R.color.txt) : 0xFF6D6D6D);
+        hdrVal.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        hdrRow.addView(hdrVal);
+        TextView hdrExtract = new TextView(this);
+        hdrExtract.setText("提取");
+        hdrExtract.setTextSize(11);
+        hdrExtract.setTextColor(color(R.color.white));
+        hdrExtract.setGravity(Gravity.CENTER);
+        hdrExtract.setPadding(dp(10), dp(5), dp(10), dp(5));
+        hdrExtract.setBackgroundResource(R.drawable.bg_panel_button_primary);
+        hdrExtract.setOnClickListener(v -> extractPageHeaders(null));
+        hdrRow.addView(hdrExtract);
+        box.addView(hdrRow);
+
+        LinearLayout typeRow = new LinearLayout(this);
+        typeRow.setOrientation(LinearLayout.HORIZONTAL);
+        typeRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tl = new TextView(this);
+        tl.setText("加载内容"); tl.setTextSize(12); tl.setTextColor(color(R.color.label));
+        typeRow.addView(tl);
+        String[][] types = {{"text", "文字"}, {"image", "图片"}, {"video", "视频"}};
+        for (String[] tt : types) {
+            final String tk = tt[0];
+            TextView chip = new TextView(this);
+            chip.setText(tt[1]); chip.setTextSize(12); chip.setTextColor(color(R.color.white));
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+            chip.setBackgroundResource(kitHasType(tk) ? R.drawable.bg_chip_on : R.drawable.bg_chip);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.leftMargin = dp(6);
+            chip.setLayoutParams(clp);
+            chip.setOnClickListener(v -> { kitToggleType(tk); kitChanged(true); });
+            typeRow.addView(chip);
+        }
+        TextView multi = new TextView(this);
+        multi.setText("可多选"); multi.setTextSize(10); multi.setTextColor(color(R.color.sub));
+        multi.setPadding(dp(6), 0, 0, 0);
+        typeRow.addView(multi);
+        box.addView(typeRow);
+
+        List<String> miss = new ArrayList<>();
+        if (kitHasType("text") && kitSel("text").isEmpty() && !kitExtraHas("text")) miss.add("文字");
+        if (kitHasType("image") && kitSel("image").isEmpty() && !kitExtraHas("image")) miss.add("图片");
+        if (kitHasType("video") && kitSel("video").isEmpty() && !kitExtraHas("video")) miss.add("视频");
+        if (kitHasType("video") && kit.optBoolean("episodes") && kitSel("ep").isEmpty() && kitSel("line").isEmpty()) miss.add("选集");
+        if (!miss.isEmpty()) {
+            TextView mw = new TextView(this);
+            StringBuilder ms = new StringBuilder();
+            for (int i = 0; i < miss.size(); i++) { if (i > 0) ms.append(" / "); ms.append(miss.get(i)); }
+            mw.setText(ms + " 还没点选 → 生成的规则里不会有这一项（不会拿整页去猜）");
+            mw.setTextSize(11); mw.setTextColor(color(R.color.warn));
+            mw.setPadding(0, dp(4), 0, dp(4));
+            box.addView(mw);
+        }
+
+        String[][] picks = {
+            {"text", "文字容器", "先勾「文字」", "必点 · 到网页点选正文容器"},
+            {"image", "图片", "先勾「图片」", "必点 · 到网页点一张图（同类结构自动取全部）"},
+            {"video", "视频", "先勾「视频」", "可选 · 点 video / iframe 或容器；不点会从页面脚本里找 m3u8"},
+            {"ep", "选集", "先勾视频 + 开选集", "可选 · 点任意一集（同样结构取全集）"},
+            {"jump", "跳转页", "", "可选 · 点「通往播放页的链接」（详情页 → 播放页）"},
+            {"line", "选择线路", "", "可选 · 点一条线路的容器（如第一组选集）或其中链接"},
+            {"page", "翻页区", "", "可选 · 点页码那一排（不点 = 不分页）"}
+        };
+        for (String[] p : picks) {
+            final String sub = p[0], label = p[1], why = p[2], hint = p[3];
+            boolean enabled0 = true;
+            if ("text".equals(sub)) enabled0 = kitHasType("text");
+            else if ("image".equals(sub)) enabled0 = kitHasType("image");
+            else if ("video".equals(sub)) enabled0 = kitHasType("video");
+            else if ("ep".equals(sub)) enabled0 = kitHasType("video") && kit.optBoolean("episodes");
+            final boolean enabled = enabled0;
+            String sel = kitSel(sub);
+            String at = kitAttr(sub);
+            boolean hasSel = !sel.isEmpty();
+            final String kind = "text".equals(sub) ? "content" : "image".equals(sub) ? "image"
+                    : "video".equals(sub) ? "video" : "page".equals(sub) ? "next" : "link";
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(2), dp(7), dp(2), dp(7));
+            TextView lab = new TextView(this);
+            lab.setText(label); lab.setTextSize(12); lab.setTextColor(enabled ? color(R.color.label) : color(R.color.sub));
+            lab.setLayoutParams(new LinearLayout.LayoutParams(dp(78), ViewGroup.LayoutParams.WRAP_CONTENT));
+            row.addView(lab);
+            TextView val = new TextView(this);
+            String show = hasSel ? sel + (at.isEmpty() ? "" : " @" + at) : (enabled ? hint : why);
+            val.setText(show); val.setTextSize(11); val.setTypeface(Typeface.MONOSPACE);
+            val.setTextColor(hasSel && enabled ? color(R.color.txt) : 0xFF6D6D6D);
+            val.setSingleLine(true); val.setEllipsize(TextUtils.TruncateAt.END);
+            val.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            row.addView(val);
+            TextView auto = new TextView(this);
+            auto.setText("自动");
+            auto.setTextSize(11);
+            auto.setTextColor(enabled ? color(R.color.label) : color(R.color.sub));
+            auto.setPadding(dp(6), dp(3), dp(6), dp(3));
+            auto.setOnClickListener(v -> {
+                if (!enabled) { toast(why); return; }
+                autoPick("kit." + sub, kind, label);
+            });
+            row.addView(auto);
+            TextView end = new TextView(this);
+            end.setText(hasSel && enabled ? "✕" : "›");
+            end.setTextSize(13); end.setTextColor(hasSel && enabled ? color(R.color.warn) : color(R.color.sub));
+            end.setPadding(dp(8), dp(3), dp(4), dp(3));
+            if (hasSel && enabled) {
+                end.setOnClickListener(v -> { kitClear(sub); kitChanged(true); });
+            }
+            row.addView(end);
+            row.setOnClickListener(v -> {
+                if (!enabled) { toast(why); return; }
+                beginPick("kit." + sub, kind, label);
+            });
+            box.addView(row);
+            if (hasSel && enabled) {
+                TextView st = new TextView(this);
+                st.setTextSize(10); st.setTextColor(color(R.color.sub));
+                st.setPadding(dp(80), 0, dp(2), dp(5));
+                box.addView(st);
+                kitStats.put(sub, st);
+            }
+            View div = new View(this);
+            div.setBackgroundColor(color(R.color.line));
+            div.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            box.addView(div);
+        }
+
+        addKitExtrasSection(box);
+
+        boolean video = kitHasType("video");
+        boolean text = kitHasType("text");
+        boolean both = text && (kitHasType("image") || video);
+        addSettingRow(box, "视频选集", video ? "剧集页有选集时打开" : "先勾「视频」", makeSwitch(kit.optBoolean("episodes"), v -> {
+            try { kit.put("episodes", v); } catch (Exception ignored) {}
+            kitChanged(true);
+        }));
+        addSettingRow(box, "文字只取首页", both ? "多类型共存时生效" : "勾了文字 + 图片/视频才需要选", makeSwitch(kit.optBoolean("textFirstPageOnly", true), v -> {
+            try { kit.put("textFirstPageOnly", v); } catch (Exception ignored) {}
+            kitChanged(true);
+        }));
+        addSettingRow(box, "图片升 HTTPS", "Android 9+ 默认拦明文图片", makeSwitch(kit.optBoolean("httpsImg", true), v -> {
+            try { kit.put("httpsImg", v); } catch (Exception ignored) {}
+            kitChanged(true);
+        }));
+        JSONObject f0 = kit.optJSONObject("follow");
+        if (f0 == null) { try { f0 = new JSONObject().put("jump", 1).put("line", 1).put("auto", true); kit.put("follow", f0); } catch (Exception ignored) {} }
+        final JSONObject follow = f0;
+        addSettingRow(box, "自动识别播放页", "关掉后按序号手选跳转/线路", makeSwitch(follow.optBoolean("auto", true), v -> {
+            try { follow.put("auto", v); } catch (Exception ignored) {}
+            kitChanged(true);
+        }));
+
+        Button gen = new Button(this);
+        gen.setText(isKitRule() ? "重新生成内容规则" : "生成内容规则");
+        gen.setTextSize(13); gen.setTextColor(color(R.color.white)); gen.setAllCaps(false);
+        gen.setBackgroundResource(R.drawable.bg_panel_button_primary);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        glp.topMargin = dp(8);
+        gen.setLayoutParams(glp);
+        gen.setOnClickListener(v -> generateKitRule());
+        box.addView(gen);
+
+        TextView note = new TextView(this);
+        String rc = rules().get("ruleContent");
+        if (rc == null || rc.isEmpty()) note.setText("勾好类型 + 到网页点选元素，再点下面按钮生成");
+        else if (isKitRule()) note.setText("当前内容规则由生成器生成：" + kitDescription() + "（描述规则会阻止正文解析，生成时会自动清空）");
+        else note.setText("当前内容规则是手写的，点下面按钮会覆盖它");
+        note.setTextSize(11); note.setTextColor(color(R.color.sub));
+        note.setPadding(0, dp(6), 0, dp(4));
+        box.addView(note);
+
+        box.post(this::refreshKitStats);
+        return box;
+    }
+
+    private void showSettings() {
+        panel = "settings";
+        clearPick();
+        setSplitView(false, true);
+        setNavSelected(navBox(navSettings));
+        panelContainer.removeAllViews();
+        LinearLayout rootBox = new LinearLayout(this);
+        rootBox.setOrientation(LinearLayout.VERTICAL);
+        rootBox.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setBackgroundColor(color(R.color.title));
+        head.setPadding(dp(10), 0, dp(8), 0);
+        head.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        TextView title = new TextView(this);
+        title.setText("设置");
+        title.setTextSize(15); title.setTextColor(color(R.color.white));
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView backWeb = headButton("‹ 网页");
+        backWeb.setOnClickListener(v -> showWeb());
+        head.addView(backWeb);
+        head.addView(title);
+        rootBox.addView(head);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(10), dp(14), dp(16));
+        addSection(box, "网页预览");
+        addSettingRow(box, "预览模式", "快照剥脚本；原样跑脚本；直出直接加载真实网址", makeSpinner(new String[]{"快照", "原样", "直出"}, previewMode.equals("snap") ? 0 : previewMode.equals("raw") ? 1 : 2, idx -> {
+            previewMode = idx == 0 ? "snap" : idx == 1 ? "raw" : "live";
+            saveSettings();
+            if (!currentUrl.isEmpty()) loadUrl(currentUrl, false);
+        }));
+        addSettingRow(box, "抓取模式", "静态 = 直接 HTTP 抓取；渲染 = 用 WebView 执行脚本", makeSpinner(new String[]{"静态抓取", "渲染模式"}, fetchMode.equals("static") ? 0 : 1, idx -> {
+            fetchMode = idx == 0 ? "static" : "render";
+            saveSettings();
+            if (!currentUrl.isEmpty()) loadUrl(currentUrl, false);
+        }));
+        addSection(box, "交互模式");
+        addSettingRow(box, "与网页交互", "开 = 正常浏览；关 = 不跳转", makeSwitch(interact, v -> { interact = v; saveSettings(); }));
+        addSettingRow(box, "点击网页链接", "点链接时在新标签打开，保留当前页面状态", makeSwitch(allowJump, v -> { allowJump = v; saveSettings(); }));
+        addSettingRow(box, "启用 JavaScript", "对应订阅源 WEB_VIEW 的启用 JavaScript", makeSwitch(enableJs, v -> { enableJs = v; saveSettings(); }));
+        addSettingRow(box, "加载 BaseUrl", "相对 URL 以当前页为基准补全", makeSwitch(loadBase, v -> { loadBase = v; saveSettings(); }));
+        addSettingRow(box, "提取前审核元素", "点元素后先弹出审核页，确认后才生成规则", makeSwitch(inspectOn, v -> { inspectOn = v; saveSettings(); }));
+        addSection(box, "阅读 App 调试");
+        addEditSetting(box, "App 主机 IP", "同一台手机填 127.0.0.1", host, v -> { host = v; saveSettings(); });
+        addEditSetting(box, "端口", "阅读 Web 服务默认 1122", port, v -> { port = v; saveSettings(); });
+        addEditSetting(box, "调试端口", "WebSocket 调试口，默认端口 + 1", wsPort, v -> { wsPort = v; saveSettings(); });
+        TextView tip = new TextView(this);
+        tip.setText("推送 = 写入阅读；调试 = 只验证，不会写入。调试前请先推送当前源。");
+        tip.setTextSize(11); tip.setTextColor(color(R.color.sub)); tip.setPadding(0, dp(12), 0, 0);
+        box.addView(tip);
+        scroll.addView(box);
+        rootBox.addView(scroll);
+        panelContainer.addView(rootBox);
+    }
+
+    private void addSection(LinearLayout parent, String text) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextSize(13); t.setTextColor(color(R.color.label));
+        t.setPadding(0, dp(14), 0, dp(4));
+        parent.addView(t);
+    }
+    private void addSettingRow(LinearLayout parent, String title, String desc, View control) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(10), dp(2), dp(10));
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView t = new TextView(this);
+        t.setText(title); t.setTextSize(14); t.setTextColor(color(R.color.txt));
+        left.addView(t);
+        TextView d = new TextView(this);
+        d.setText(desc); d.setTextSize(11); d.setTextColor(color(R.color.sub));
+        d.setPadding(0, dp(2), 0, 0);
+        left.addView(d);
+        row.addView(left);
+        row.addView(control);
+        parent.addView(row);
+        View line = new View(this);
+        line.setBackgroundColor(color(R.color.line));
+        line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        parent.addView(line);
+    }
+    private Spinner makeSpinner(String[] items, int selected, IntCb cb) {
+        Spinner sp = new Spinner(this);
+        ArrayAdapter<String> ad = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items);
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sp.setAdapter(ad);
+        sp.setSelection(selected);
+        sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            boolean first = true;
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (first) {
+                    first = false;
+                    if (position == selected) return;
+                }
+                cb.on(position);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        return sp;
+    }
+    private interface BoolCb { void on(boolean v); }
+    private interface StrCb { void on(String v); }
+    private interface IntCb { void on(int v); }
+    private Switch makeSwitch(boolean checked, BoolCb cb) {
+        Switch sw = new Switch(this);
+        sw.setChecked(checked);
+        sw.setOnCheckedChangeListener((b, v) -> cb.on(v));
+        return sw;
+    }
+    private void addEditSetting(LinearLayout parent, String title, String desc, String value, StrCb cb) {
+        EditText et = new EditText(this);
+        et.setText(value); et.setTextSize(12); et.setTextColor(color(R.color.txt));
+        et.setBackgroundResource(R.drawable.bg_input);
+        et.setPadding(dp(8), dp(6), dp(8), dp(6));
+        et.setSingleLine(true);
+        et.setInputType(title.contains("IP") ? InputType.TYPE_CLASS_TEXT : InputType.TYPE_CLASS_NUMBER);
+        et.setLayoutParams(new LinearLayout.LayoutParams(dp(130), dp(38)));
+        et.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) { cb.on(s.toString().trim()); }
+        });
+        addSettingRow(parent, title, desc, et);
+    }
+
+    private void showJsonDialog() {
+        String json;
+        try { json = buildJsonString(); } catch (Exception e) { toast("生成失败：" + e.getMessage()); return; }
+        EditText et = new EditText(this);
+        et.setText(json); et.setTextSize(11); et.setTypeface(Typeface.MONOSPACE); et.setTextColor(color(R.color.txt));
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        et.setBackgroundResource(R.drawable.bg_input);
+        et.setPadding(dp(10), dp(10), dp(10), dp(10));
+        et.setTextIsSelectable(true);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+        box.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)));
+        new AlertDialog.Builder(this).setTitle(("rss".equals(mode) ? "订阅源" : "书源") + " JSON 预览")
+            .setView(box).setPositiveButton("复制", (d, w) -> copyText(json))
+            .setNeutralButton("导出", (d, w) -> exportJson()).setNegativeButton("关闭", null).show();
+    }
+    private String buildJsonString() throws Exception {
+        JSONObject src = "rss".equals(mode) ? SourceJson.buildRss(rules(), enabled, singleUrl, cookieJar, enableJs, loadBase)
+                : SourceJson.buildBook(rules(), enabled, cookieJar);
+        return SourceJson.toExport(src);
+    }
+    private void copyJson() { try { copyText(buildJsonString()); toast("已复制"); } catch (Exception e) { toast("生成失败：" + e.getMessage()); } }
+    private void copyText(String s) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText("拾源", s));
+    }
+    private void exportJson() {
+        String json;
+        try { json = buildJsonString(); } catch (Exception e) { toast("生成失败：" + e.getMessage()); return; }
+        String name = (rules().get("rss".equals(mode) ? "sourceName" : "bookSourceName"));
+        if (name == null || name.trim().isEmpty()) name = "拾源";
+        name = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        if (name.length() > 40) name = name.substring(0, 40);
+        String filename = name + ".json";
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues v = new android.content.ContentValues();
+                v.put("_display_name", filename);
+                v.put("mime_type", "application/json");
+                v.put("relative_path", "Download/拾源");
+                Uri uri = getContentResolver().insert(Uri.parse("content://media/external/downloads"), v);
+                if (uri == null) throw new IOException("无法创建文件");
+                OutputStream os = getContentResolver().openOutputStream(uri);
+                os.write(json.getBytes("UTF-8")); os.close();
+                toast("已导出到 下载/拾源/" + filename);
+            } else {
+                java.io.File dir = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "拾源");
+                if (!dir.exists()) dir.mkdirs();
+                java.io.File out = new java.io.File(dir, filename);
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+                fos.write(json.getBytes("UTF-8")); fos.close();
+                toast("已导出到 " + out.getAbsolutePath());
+            }
+        } catch (Exception e) { toast("导出失败：" + e.getMessage()); }
+    }
+
+    private void importDialog() {
+        EditText et = new EditText(this);
+        et.setHint("粘贴书源 / 订阅源 JSON（数组或单对象）");
+        et.setTextSize(11); et.setTypeface(Typeface.MONOSPACE); et.setTextColor(color(R.color.txt));
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        et.setBackgroundResource(R.drawable.bg_input);
+        et.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+        box.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)));
+        new AlertDialog.Builder(this).setTitle("导入源").setView(box)
+            .setPositiveButton("导入", (d, w) -> importSource(et.getText().toString()))
+            .setNegativeButton("取消", null).show();
+    }
+
+    private void importSource(String text) {
+        try {
+            JSONObject o = SourceJson.parseFirst(text);
+            boolean isBook = SourceJson.isBook(o);
+            mode = isBook ? "book" : "rss";
+            group = "basic";
+            Map<String, String> flat = SourceJson.toFlatMap(o, isBook);
+            rules().clear(); rules().putAll(flat);
+            enabled = o.optBoolean("enabled", true);
+            singleUrl = o.optBoolean("singleUrl", false);
+            cookieJar = o.optBoolean("enabledCookieJar", true);
+            enableJs = o.optBoolean("enableJs", false);
+            loadBase = o.optBoolean("loadWithBaseUrl", true);
+            String u = SourceJson.urlOf(o, isBook);
+            if (u != null && !u.isEmpty()) {
+                if (!u.matches("(?i)^https?://.*")) u = originOf(u) + (u.startsWith("/") ? u.substring(1) : u);
+                urlInput.setText(u);
+                currentUrl = u;
+                loadUrl(u, true);
+            }
+            showEdit();
+            saveState();
+            toast("已导入 " + (isBook ? "书源" : "订阅源"));
+        } catch (Exception e) { toast("导入失败：" + e.getMessage()); }
+    }
+
+    private void saveState() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("rss", new JSONObject(rssRules));
+            o.put("book", new JSONObject(bookRules));
+            o.put("kit", kit);
+            o.put("mode", mode);
+            o.put("url", currentUrl);
+            o.put("group", group);
+            prefs.edit().putString("state", o.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+    private void loadState() {
+        try {
+            String s = prefs.getString("state", "");
+            if (s.isEmpty()) return;
+            JSONObject o = new JSONObject(s);
+            loadMap(o.optJSONObject("rss"), rssRules);
+            loadMap(o.optJSONObject("book"), bookRules);
+            if (o.has("kit")) kit = o.getJSONObject("kit");
+            mode = o.optString("mode", "rss");
+            currentUrl = o.optString("url", "");
+            group = o.optString("group", "basic");
+        } catch (Exception ignored) {}
+    }
+    private void loadMap(JSONObject o, Map<String, String> m) {
+        if (o == null) return;
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) { String k = it.next(); m.put(k, o.optString(k, "")); }
+    }
+    private void saveSettings() {
+        prefs.edit().putString("previewMode", previewMode).putString("fetchMode", fetchMode)
+            .putBoolean("interact", interact).putBoolean("allowJump", allowJump)
+            .putBoolean("enableJs", enableJs).putBoolean("loadBase", loadBase)
+            .putBoolean("inspectOn", inspectOn).putString("host", host).putString("port", port)
+            .putString("wsPort", wsPort).putBoolean("enabled", enabled).putBoolean("singleUrl", singleUrl)
+            .putBoolean("cookieJar", cookieJar).apply();
+    }
+    private void loadSettings() {
+        try {
+            previewMode = prefs.getString("previewMode", "snap");
+            fetchMode = prefs.getString("fetchMode", "static");
+            interact = prefs.getBoolean("interact", true);
+            allowJump = prefs.getBoolean("allowJump", true);
+            enableJs = prefs.getBoolean("enableJs", false);
+            loadBase = prefs.getBoolean("loadBase", true);
+            inspectOn = prefs.getBoolean("inspectOn", true);
+            host = prefs.getString("host", "127.0.0.1");
+            port = prefs.getString("port", "1122");
+            wsPort = prefs.getString("wsPort", "");
+            enabled = prefs.getBoolean("enabled", true);
+            singleUrl = prefs.getBoolean("singleUrl", false);
+            cookieJar = prefs.getBoolean("cookieJar", true);
+            splitRatio = Math.max(0.15f, Math.min(0.85f, prefs.getFloat("splitRatio", 0.5f)));
+        } catch (Throwable t) {
+            // 旧版本/异常数据可能把同一个 key 存成不同类型，读取会抛 ClassCastException；
+            // 这里退回字段默认值，避免启动即崩溃。
+            Log.e("ShiYuan", "读取设置失败，使用默认值", t);
+        }
+    }
+
+    private void loadUrl(String raw, boolean newTab) {
+        String u = normalizeUrl(raw);
+        if (u.isEmpty()) { toast("请先填写网址"); return; }
+        WebTab cur = activeTab();
+        if (newTab && cur != null && u.equals(cur.url)) newTab = false;
+        clearPick();
+        WebTab tab;
+        if (newTab) {
+            if (cur == null || !cur.url.isEmpty() || cur.loading) tab = createTabAfterCurrent();
+            else tab = cur;
+        } else {
+            tab = cur != null ? cur : createTabAfterCurrent();
+        }
+        tab.url = u;
+        tab.baseUrl = u;
+        tab.title = "";
+        tab.charset = "utf-8";
+        tab.bytes = 0;
+        tab.status = "加载中…";
+        tab.loading = true;
+        final int seq = ++tab.seq;
+        activateTab(tab, false);
+        currentUrl = u;
+        baseUrl = u;
+        urlInput.setText(u);
+        webPlaceholder.setVisibility(View.GONE);
+        webProgress.setVisibility(View.VISIBLE);
+        setStatus("加载中…");
+        if ("live".equals(previewMode) || "render".equals(fetchMode)) {
+            tab.view.loadUrl(u, webHeaders());
+            return;
+        }
+        new Thread(() -> {
+            try {
+                FetchResult fr = fetchHtml(u);
+                if (seq != tab.seq) return;
+                String html = "snap".equals(previewMode) ? sanitizeHtml(fr.html) : fr.html;
+                final String finalUrl = fr.finalUrl, cs = fr.charset, finalHtml = html;
+                final int bytes = fr.bytes;
+                runOnUiThread(() -> {
+                    if (seq != tab.seq || !tabs.contains(tab)) return;
+                    tab.url = finalUrl;
+                    tab.baseUrl = finalUrl;
+                    tab.charset = cs;
+                    tab.bytes = bytes;
+                    tab.status = ("snap".equals(previewMode) ? "快照" : "原样") + " · " + (bytes / 1024) + " KB · " + cs;
+                    tab.view.loadDataWithBaseURL(finalUrl, finalHtml, "text/html", cs, null);
+                    if (tab == activeTab()) {
+                        currentUrl = finalUrl;
+                        baseUrl = finalUrl;
+                        urlInput.setText(finalUrl);
+                        charset = cs;
+                        pageBytes = bytes;
+                        setStatus(tab.status);
+                    }
+                });
+            } catch (Exception e) {
+                if (seq != tab.seq) return;
+                runOnUiThread(() -> {
+                    if (seq != tab.seq) return;
+                    tab.loading = false;
+                    tab.status = "抓取失败";
+                    if (tab == activeTab()) {
+                        webProgress.setVisibility(View.GONE);
+                        setStatus("抓取失败");
+                        toast("抓取失败：" + e.getMessage());
+                    }
+                });
+            }
+        }).start();
+    }
+    private Map<String, String> webHeaders() {
+        Map<String, String> h = new HashMap<>();
+        h.put("User-Agent", headerValue("User-Agent", DEFAULT_UA));
+        String ref = headerValue("Referer", "");
+        if (!ref.isEmpty()) h.put("Referer", ref);
+        return h;
+    }
+    private static boolean skipCapturedHeader(String key) {
+        if (key == null) return true;
+        String k = key.toLowerCase(Locale.US);
+        if (k.startsWith("sec-") && !k.startsWith("sec-ch-")) return true;
+        if (k.startsWith("if-") || k.startsWith("proxy-")
+                || k.startsWith("access-control-")) return true;
+        return "accept-encoding".equals(k) || "connection".equals(k) || "host".equals(k)
+                || "content-length".equals(k) || "content-type".equals(k)
+                || "transfer-encoding".equals(k) || "range".equals(k)
+                || "cache-control".equals(k) || "pragma".equals(k)
+                || "upgrade-insecure-requests".equals(k) || "dnt".equals(k) || "te".equals(k);
+    }
+    private static String canonicalHeaderName(String key) {
+        String k = key == null ? "" : key.toLowerCase(Locale.US);
+        if ("user-agent".equals(k)) return "User-Agent";
+        if ("accept".equals(k)) return "Accept";
+        if ("accept-language".equals(k)) return "Accept-Language";
+        if ("referer".equals(k)) return "Referer";
+        if ("origin".equals(k)) return "Origin";
+        if ("cookie".equals(k)) return "Cookie";
+        if ("authorization".equals(k)) return "Authorization";
+        if ("x-requested-with".equals(k)) return "X-Requested-With";
+        return k;
+    }
+    private static String safeHeaderValue(String value) {
+        if (value == null) return "";
+        return value.replace("\r", "").replace("\n", "").trim();
+    }
+    private void extractPageHeaders(Field f) {
+        String url = currentUrl == null ? "" : currentUrl.trim();
+        if (url.isEmpty() && webView != null) {
+            try {
+                String vu = webView.getUrl();
+                if (vu != null) url = vu.trim();
+            } catch (Exception ignored) {}
+        }
+        if (url.isEmpty() || url.startsWith("about:")) {
+            toast("请先打开网页，再提取请求头");
+            return;
+        }
+        String host = hostOf(url).toLowerCase(Locale.US);
+        Map<String, String> h = new LinkedHashMap<>();
+        Map<String, String> cap = capturedReqHeaders.get(host);
+        if (cap != null) {
+            synchronized (cap) {
+                h.putAll(cap);
+            }
+        }
+        if (webView != null) {
+            try {
+                String ua = webView.getSettings().getUserAgentString();
+                if (ua != null && !ua.trim().isEmpty()) h.put("user-agent", ua.trim());
+            } catch (Exception ignored) {}
+        }
+        try {
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (cookie != null && !cookie.trim().isEmpty()) h.put("cookie", cookie);
+        } catch (Exception ignored) {}
+        if (!h.containsKey("accept")) h.put("accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+        if (!h.containsKey("accept-language")) h.put("accept-language", "zh-CN,zh;q=0.9,en;q=0.6");
+
+        final Map<String, String> publicHeaders = new LinkedHashMap<>();
+        final Map<String, String> optionalHeaders = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : h.entrySet()) {
+            String k = e.getKey();
+            if (k == null || skipCapturedHeader(k)) continue;
+            String v = safeHeaderValue(e.getValue());
+            if (v.isEmpty()) continue;
+            if (isPublicExtractedHeader(k)) publicHeaders.put(k, v);
+            else optionalHeaders.put(k, v);
+        }
+        if (optionalHeaders.isEmpty()) {
+            writeExtractedHeaders(publicHeaders, false);
+            return;
+        }
+        final String[] keys = optionalHeaders.keySet().toArray(new String[0]);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+        TextView msg = new TextView(this);
+        msg.setText("公共请求头会自动写入。以下含个人信息或自定义令牌，默认不加入；需要时勾选：");
+        msg.setTextSize(12);
+        msg.setTextColor(color(R.color.sub));
+        msg.setPadding(0, 0, 0, dp(6));
+        box.addView(msg);
+        final CheckBox master = new CheckBox(this);
+        master.setText("包含个人信息 / 自定义请求头（Cookie、Authorization、令牌等）");
+        master.setTextSize(12);
+        master.setTextColor(color(R.color.txt));
+        master.setChecked(false);
+        box.addView(master);
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        final List<CheckBox> boxes = new ArrayList<>();
+        for (int i = 0; i < keys.length; i++) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(canonicalHeaderName(keys[i]) + "："
+                    + previewHeaderValue(optionalHeaders.get(keys[i])));
+            cb.setTextSize(11);
+            cb.setTextColor(color(R.color.txt));
+            cb.setChecked(false);
+            cb.setEnabled(false);
+            cb.setPadding(0, dp(2), 0, dp(2));
+            list.addView(cb);
+            boxes.add(cb);
+        }
+        sv.addView(list);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(180)));
+        box.addView(sv);
+        master.setOnCheckedChangeListener((b, isChecked) -> {
+            for (CheckBox cb : boxes) {
+                cb.setEnabled(isChecked);
+                cb.setChecked(isChecked);
+            }
+        });
+        new AlertDialog.Builder(this)
+                .setTitle("提取请求头")
+                .setView(box)
+                .setPositiveButton("写入", (d, w) -> {
+                    Map<String, String> chosen = new LinkedHashMap<>(publicHeaders);
+                    boolean any = false;
+                    if (master.isChecked()) {
+                        for (int i = 0; i < keys.length; i++) {
+                            if (boxes.get(i).isChecked()) {
+                                chosen.put(keys[i], optionalHeaders.get(keys[i]));
+                                any = true;
+                            }
+                        }
+                    }
+                    writeExtractedHeaders(chosen, any);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+    private static boolean isPublicExtractedHeader(String key) {
+        if (key == null) return false;
+        String k = key.toLowerCase(Locale.US);
+        return "user-agent".equals(k) || "accept".equals(k) || "accept-language".equals(k)
+                || "referer".equals(k) || "origin".equals(k) || "x-requested-with".equals(k)
+                || k.startsWith("sec-ch-");
+    }
+    private static String previewHeaderValue(String value) {
+        String v = safeHeaderValue(value);
+        return v.length() > 80 ? v.substring(0, 80) + "…" : v;
+    }
+    private void writeExtractedHeaders(Map<String, String> h, boolean withOptional) {
+        JSONObject out = new JSONObject();
+        Set<String> used = new HashSet<>();
+        String[] preferred = {"user-agent", "accept", "accept-language", "referer",
+                "origin", "x-requested-with", "cookie"};
+        try {
+            for (String k : preferred) {
+                String v = safeHeaderValue(h.get(k));
+                if (v.isEmpty()) continue;
+                out.put(canonicalHeaderName(k), v);
+                used.add(k);
+            }
+            for (Map.Entry<String, String> e : h.entrySet()) {
+                String k = e.getKey();
+                if (k == null || used.contains(k) || skipCapturedHeader(k)) continue;
+                String v = safeHeaderValue(e.getValue());
+                if (v.isEmpty()) continue;
+                String name = canonicalHeaderName(k);
+                if (out.has(name)) continue;
+                out.put(name, v);
+            }
+        } catch (Exception ignored) {}
+        if (out.length() == 0) {
+            toast("没有提取到请求头");
+            return;
+        }
+        rules().put("header", out.toString());
+        saveState();
+        showEdit();
+        toast("已提取网页请求头：" + out.length() + " 项"
+                + (withOptional ? "（含所选附加头）" : "（仅公共头）"));
+    }
+    private String headerValue(String key, String def) {
+        String raw = rules().get("header");
+        if (raw == null || raw.trim().isEmpty()) return def;
+        try {
+            JSONObject o = new JSONObject(raw);
+            String v = o.optString(key, "");
+            return v.isEmpty() ? def : v;
+        } catch (Exception e) { return def; }
+    }
+    private Map<String, String> fetchHeaders(String url) {
+        return fetchHeaders(url, rules().get("header"));
+    }
+    private Map<String, String> fetchHeaders(String url, String headerRaw) {
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("User-Agent", DEFAULT_UA);
+        h.put("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+        h.put("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6");
+        String raw = headerRaw;
+        if (raw != null && !raw.trim().isEmpty()) {
+            try {
+                JSONObject o = new JSONObject(raw);
+                java.util.Iterator<String> it = o.keys();
+                while (it.hasNext()) { String k = it.next(); h.put(k, o.optString(k, "")); }
+            } catch (Exception ignored) {}
+        }
+        String cookie = CookieManager.getInstance().getCookie(url);
+        if (cookie != null && !cookie.isEmpty()) h.put("Cookie", cookie);
+        return h;
+    }
+    private static final class FetchResult { String html, finalUrl, charset; int bytes, status; }
+    private FetchResult fetchHtml(String url) throws IOException {
+        return fetchHtml(url, rules().get("header"));
+    }
+    private FetchResult fetchHtml(String url, String headerRaw) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setInstanceFollowRedirects(true);
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(25000);
+        conn.setRequestMethod("GET");
+        for (Map.Entry<String, String> e : fetchHeaders(url, headerRaw).entrySet()) conn.setRequestProperty(e.getKey(), e.getValue());
+        conn.connect();
+        int code = conn.getResponseCode();
+        InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        byte[] data = readAll(in);
+        String ct = conn.getContentType();
+        String cs = detectCharset(ct, data);
+        FetchResult fr = new FetchResult();
+        fr.bytes = data.length;
+        fr.status = code;
+        fr.charset = cs;
+        fr.finalUrl = conn.getURL().toString();
+        fr.html = new String(data, Charset.forName(cs));
+        conn.disconnect();
+        return fr;
+    }
+    private byte[] readAll(InputStream in) throws IOException {
+        if (in == null) return new byte[0];
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close();
+        return out.toByteArray();
+    }
+    private String detectCharset(String ct, byte[] data) {
+        String cs = "";
+        if (ct != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)charset\\s*=\\s*[\"']?([\\w-]+)").matcher(ct);
+            if (m.find()) cs = m.group(1);
+        }
+        if (cs.isEmpty()) {
+            String head = new String(data, 0, Math.min(data.length, 4096), Charset.forName("ISO-8859-1"));
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)<meta[^>]+charset\\s*=\\s*[\"']?([\\w-]+)").matcher(head);
+            if (m.find()) cs = m.group(1);
+        }
+        try { if (!cs.isEmpty()) Charset.forName(cs); else cs = "utf-8"; } catch (Exception e) { cs = "utf-8"; }
+        return cs;
+    }
+    private String sanitizeHtml(String html) {
+        String s = html;
+        try {
+            s = s.replaceAll("(?is)<script\\b[^>]*>.*?</script\\s*>", "");
+            s = s.replaceAll("(?is)<script\\b[^>]*/>", "");
+            s = s.replaceAll("(?is)\\son[a-z]+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", "");
+        } catch (Exception ignored) {}
+        return s;
+    }
+
+    private String readAsset(String name) {
+        try (InputStream in = getAssets().open(name)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] b = new byte[8192]; int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            return new String(out.toByteArray(), "UTF-8");
+        } catch (Exception e) { return ""; }
+    }
+    private void resetBridgeState() {
+        bridgeGen++;
+        bridgeInjected = false;
+        bridgeLoading = false;
+        bridgeModules.clear();
+        bridgeModuleLoading.clear();
+        bridgeModuleWaiters.clear();
+        bridgeReadyWaiters.clear();
+    }
+    private void injectBridge() {
+        if (bridgeInjected || bridgeLoading) return;
+        if (bridgeJs == null) bridgeJs = readAsset("bridge.js");
+        if (bridgeJs == null || bridgeJs.isEmpty()) return;
+        bridgeLoading = true;
+        final int gen = bridgeGen;
+        webView.evaluateJavascript(bridgeJs, v -> {
+            if (gen != bridgeGen) return;
+            bridgeLoading = false;
+            bridgeInjected = true;
+            syncBridge();
+            List<Runnable> wait = new ArrayList<>(bridgeReadyWaiters);
+            bridgeReadyWaiters.clear();
+            for (Runnable r : wait) r.run();
+        });
+    }
+    private void ensureBridgeCore(Runnable done) {
+        if (bridgeInjected) { done.run(); return; }
+        if (webView == null) return;
+        if (currentUrl.isEmpty()) {
+            String u = webView.getUrl();
+            if (u == null || u.isEmpty() || u.startsWith("about:")) return;
+            WebTab tab = activeTab();
+            if (tab != null) updateTabUrl(tab, u);
+        }
+        if (bridgeLoading) { bridgeReadyWaiters.add(done); return; }
+        bridgeReadyWaiters.add(done);
+        injectBridge();
+    }
+    private void ensureBridgeModule(String name, Runnable done) {
+        ensureBridgeCore(() -> ensureBridgeModuleReady(name, done));
+    }
+    private void ensureBridgeModuleReady(String name, Runnable done) {
+        if (bridgeModules.contains(name)) { done.run(); return; }
+        if (bridgeModuleLoading.contains(name)) {
+            List<Runnable> wait = bridgeModuleWaiters.get(name);
+            if (wait == null) { wait = new ArrayList<>(); bridgeModuleWaiters.put(name, wait); }
+            wait.add(done);
+            return;
+        }
+        String code = readAsset("bridge_" + name + ".js");
+        if (code == null || code.isEmpty()) return;
+        bridgeModuleLoading.add(name);
+        bridgeModuleWaiters.put(name, new ArrayList<>());
+        final int gen = bridgeGen;
+        webView.evaluateJavascript(code, v -> {
+            if (gen != bridgeGen) return;
+            bridgeModuleLoading.remove(name);
+            bridgeModules.add(name);
+            done.run();
+            List<Runnable> wait = bridgeModuleWaiters.remove(name);
+            if (wait != null) for (Runnable r : wait) r.run();
+        });
+    }
+    private void syncBridge() {
+        if (!bridgeInjected) return;
+        try {
+            JSONObject st = new JSONObject();
+            st.put("url", currentUrl); st.put("baseUrl", baseUrl); st.put("mode", mode);
+            JSONObject all = new JSONObject();
+            all.put("rss", new JSONObject(rssRules)); all.put("book", new JSONObject(bookRules));
+            st.put("rules", all); st.put("kit", kit); st.put("ctype", "text");
+            webView.evaluateJavascript("window.__SY && window.__SY.sync(" + JSONObject.quote(st.toString()) + ")", null);
+        } catch (Exception ignored) {}
+    }
+    private String decodeJsString(String v) {
+        if (v == null || v.equals("null")) return "";
+        try { Object o = new JSONTokener(v).nextValue(); return o instanceof String ? (String) o : String.valueOf(o); }
+        catch (Exception e) { return v; }
+    }
+
+    private void clearPick() {
+        picking = false; pendingKey = null; pendingKind = null; pendingLabel = null; pendingExtraIndex = -1; pickInfo = null;
+        treeExpanded.clear();
+        inspectorFull = false;
+        banner.setVisibility(View.GONE);
+        if (bridgeInjected) webView.evaluateJavascript("window.__SY && window.__SY.endPick && window.__SY.endPick()", null);
+    }
+    private void cancelPick() { clearPick(); showWeb(); }
+    private void beginPick(String key, String kind, String label) { beginPick(key, kind, label, -1); }
+    private void beginPick(String key, String kind, String label, int extraIndex) {
+        if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
+        pendingKey = key; pendingKind = kind; pendingLabel = label; pendingExtraIndex = extraIndex; picking = true; pickInfo = null;
+        treeExpanded.clear();
+        inspectorFull = false;
+        showWeb();
+        bannerText.setText("正在为 " + label + " 拾取 · 请点击网页上的元素");
+        banner.setVisibility(View.VISIBLE);
+        syncBridge();
+        try {
+            JSONObject p = new JSONObject();
+            p.put("key", key); p.put("kind", kind); p.put("label", label); p.put("mode", mode);
+            final String pj = p.toString();
+            ensureBridgeModule("pick", () -> webView.evaluateJavascript("window.__SY && window.__SY.beginPick(" + JSONObject.quote(pj) + ")", null));
+        } catch (Exception ignored) {}
+    }
+    private void fetchPickInfo() {
+        ensureBridgeModule("pick", () -> webView.evaluateJavascript("window.__SY && window.__SY.getPickInfo ? window.__SY.getPickInfo() : '{}'", value -> {
+            String s = decodeJsString(value);
+            try { pickInfo = new JSONObject(s); } catch (Exception e) { pickInfo = new JSONObject(); }
+            treeExpanded.clear();
+            treeExpanded.add(0);
+            if (inspectOn) showInspector(); else confirmPick();
+        }));
+    }
+    private String methodLabel(String m, boolean rec) {
+        String n;
+        if ("element".equals(m)) n = "元素集合";
+        else if ("text".equals(m)) n = "文字";
+        else if ("html".equals(m)) n = "HTML";
+        else if ("attr".equals(m)) n = "属性";
+        else if ("value".equals(m)) n = "直接值";
+        else if ("batch".equals(m)) n = "批量分类";
+        else n = m;
+        return rec ? n + "(推荐)" : n;
+    }
+
+    private interface JsCb { void on(String value); }
+    private void evalJs(String js, JsCb cb) {
+        if (!bridgeInjected) { if (cb != null) cb.on(""); return; }
+        webView.evaluateJavascript(js, v -> {
+            String s = decodeJsString(v);
+            ui.post(() -> { if (cb != null) cb.on(s); });
+        });
+    }
+    private void evalJsModule(String module, String js, JsCb cb) {
+        ensureBridgeModule(module, () -> evalJs(js, cb));
+    }
+    private void callJs(String js, Runnable after) {
+        if (currentUrl.isEmpty()) return;
+        ensureBridgeModule("pick", () -> webView.evaluateJavascript(js, v -> ui.post(() -> { if (after != null) after.run(); })));
+    }
+
+    private TextView inspectorButton(String text, Runnable r) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextSize(12); t.setTextColor(color(R.color.white));
+        t.setGravity(Gravity.CENTER);
+        t.setBackgroundResource(R.drawable.bg_panel_button);
+        t.setPadding(0, 0, 0, 0);
+        t.setOnClickListener(v -> r.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        lp.leftMargin = dp(4);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private String formatProbe(JSONObject info) {
+        JSONObject p = info.optJSONObject("probe");
+        if (p == null) return "";
+        String mode = p.optString("mode", "");
+        int count = p.optInt("count", 0);
+        if ("batch".equals(mode)) return "批量分类：" + count + " 行（sortUrl 格式，无需试规则）";
+        if ("value".equals(mode)) {
+            JSONArray a = p.optJSONArray("samples");
+            String sample = (a != null && a.length() > 0) ? a.optString(0, "") : "";
+            return "直接值：" + (sample.isEmpty() ? "（空）" : sample);
+        }
+        StringBuilder sb = new StringBuilder("真实 DOM 试跑：命中 " + count + " 条");
+        if (p.has("items")) sb.append(" · 条目 ").append(p.optInt("items"));
+        if (p.has("nodes")) sb.append(" · 节点 ").append(p.optInt("nodes"));
+        String note = p.optString("note", "");
+        if (!note.isEmpty()) sb.append(" · ").append(note);
+        JSONArray samples = p.optJSONArray("samples");
+        if (samples != null && samples.length() > 0) {
+            sb.append(" · 样例 ");
+            for (int i = 0; i < Math.min(2, samples.length()); i++) {
+                if (i > 0) sb.append(" ｜ ");
+                String v = samples.optString(i, "");
+                if (v.length() > 50) v = v.substring(0, 50) + "…";
+                sb.append(v);
+            }
+        }
+        return sb.toString();
+    }
+
+    private String treeClosing(JSONObject it) {
+        String tag = it == null ? "" : it.optString("tag", "");
+        if (tag.isEmpty()) {
+            String label = it == null ? "" : it.optString("label", "");
+            int end = label.indexOf(' ');
+            int gt = label.indexOf('>');
+            if (end < 0 || (gt >= 0 && gt < end)) end = gt;
+            if (end > 1) tag = label.substring(1, end);
+        }
+        return tag.isEmpty() ? "" : "</" + tag + ">";
+    }
+    private void renderTreeRange(LinearLayout treeBox, JSONArray items, int start, int end, int depth) {
+        int i = start;
+        while (i < end) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) { i++; continue; }
+            int d = it.optInt("depth", 0);
+            if (d < depth) break;
+            if (d > depth) { i++; continue; }
+            int childStart = i + 1;
+            int childEnd = childStart;
+            while (childEnd < end) {
+                JSONObject c = items.optJSONObject(childEnd);
+                int cd = c == null ? -1 : c.optInt("depth", 0);
+                if (cd <= d) break;
+                childEnd++;
+            }
+            boolean has = childEnd > childStart;
+            boolean open = !has || treeExpanded.contains(i);
+            boolean collapsed = has && !open;
+            addTreeRow(treeBox, it, i, d, has, open, collapsed);
+            if (has && open) {
+                renderTreeRange(treeBox, items, childStart, childEnd, d + 1);
+                addTreeClosing(treeBox, it, d);
+            }
+            i = childEnd;
+        }
+    }
+    private void addTreeRow(LinearLayout treeBox, JSONObject it, final int index, int depth, boolean hasChildren, boolean open, boolean collapsed) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(4) + depth * dp(14), 0, dp(4), 0);
+        if (hasChildren) {
+            final TextView toggle = new TextView(this);
+            toggle.setText(open ? "−" : "+");
+            toggle.setTextSize(11);
+            toggle.setTextColor(color(R.color.sub));
+            toggle.setGravity(Gravity.CENTER);
+            toggle.setIncludeFontPadding(false);
+            toggle.setPadding(0, 0, 0, 0);
+            toggle.setBackgroundResource(R.drawable.bg_tree_toggle);
+            toggle.setLayoutParams(new LinearLayout.LayoutParams(dp(17), dp(17)));
+            toggle.setOnClickListener(v -> {
+                if (treeExpanded.contains(index)) treeExpanded.remove(index); else treeExpanded.add(index);
+                showInspector();
+            });
+            row.addView(toggle);
+        } else {
+            View spacer = new View(this);
+            spacer.setLayoutParams(new LinearLayout.LayoutParams(dp(17), dp(17)));
+            row.addView(spacer);
+        }
+        SpannableStringBuilder line = new SpannableStringBuilder();
+        String label = it.optString("label", "");
+        line.append(highlightTag(label));
+        if (collapsed) {
+            line.append(" …");
+            String closing = treeClosing(it);
+            if (!closing.isEmpty()) line.append(highlightTag(closing));
+        }
+        TextView labelView = new TextView(this);
+        labelView.setText(line);
+        labelView.setTextSize(10);
+        labelView.setTypeface(Typeface.MONOSPACE);
+        labelView.setSingleLine(true);
+        labelView.setTextColor(color(R.color.txt));
+        labelView.setPadding(dp(4), dp(3), dp(4), dp(3));
+        labelView.setOnClickListener(v -> callJs("window.__SY && window.__SY.selectTreeNode(" + index + ")", this::fetchPickInfo));
+        row.addView(labelView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        treeBox.addView(row);
+    }
+    private void addTreeClosing(LinearLayout treeBox, JSONObject it, int depth) {
+        TextView closing = new TextView(this);
+        closing.setText(highlightTag(treeClosing(it)));
+        closing.setTextSize(10);
+        closing.setTypeface(Typeface.MONOSPACE);
+        closing.setSingleLine(true);
+        closing.setTextColor(color(R.color.txt));
+        closing.setPadding(dp(25) + depth * dp(14), dp(3), dp(4), dp(3));
+        treeBox.addView(closing);
+    }
+
+    private void showInspector() {
+        if (pickInfo == null) return;
+        panel = "inspector";
+        applyInspectorSplit();
+        banner.setVisibility(View.VISIBLE);
+        setNavSelected(navBox(navEdit));
+        panelContainer.removeAllViews();
+        LinearLayout rootBox = new LinearLayout(this);
+        rootBox.setOrientation(LinearLayout.VERTICAL);
+        rootBox.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        JSONObject spec = pickInfo.optJSONObject("spec");
+        if (spec == null) spec = new JSONObject();
+        String method = pickInfo.optString("method", "element");
+        final String rule = pickInfo.optString("rule", "");
+        final boolean showHtml = pickInfo.optBoolean("showHtml", false);
+        JSONObject probe = pickInfo.optJSONObject("probe");
+        final JSONArray results = probe == null ? null : probe.optJSONArray("results");
+        final int totalResults = probe == null ? 0 : probe.optInt("total", probe.optInt("count", 0));
+        final String probeNote = probe == null ? "" : probe.optString("note", "");
+
+        // 第 1 层：功能区（保持原样）
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(color(R.color.title));
+        bar.setPadding(dp(6), dp(4), dp(6), dp(4));
+        bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        final JSONArray attrList0 = pickInfo.optJSONArray("presentAttrs");
+        final JSONArray attrList = attrList0 != null ? attrList0 : pickInfo.optJSONArray("attrs");
+        String curMethod = method;
+        String curAttr = pickInfo.optString("attr", "");
+        boolean explicit = pickInfo.optBoolean("explicit", false);
+        String recMethod = pickInfo.optString("recommendedMethod", "");
+        if (recMethod.isEmpty()) recMethod = spec.optString("default", curMethod);
+        String recAttr = pickInfo.optString("recommendedAttr", curAttr);
+        List<String> labels = new ArrayList<>();
+        List<String> optMethodList = new ArrayList<>();
+        List<String> optAttrList = new ArrayList<>();
+        List<Integer> optKindList = new ArrayList<>();
+        labels.add("推荐"); optMethodList.add(recMethod); optAttrList.add("attr".equals(recMethod) ? recAttr : ""); optKindList.add(0);
+        labels.add("text"); optMethodList.add("text"); optAttrList.add(""); optKindList.add(1);
+        labels.add("href"); optMethodList.add("attr"); optAttrList.add("href"); optKindList.add(2);
+        Set<String> attrSeen = new HashSet<>();
+        attrSeen.add("href");
+        if (attrList != null) {
+            for (int j = 0; j < attrList.length(); j++) {
+                String a = attrList.optString(j);
+                if (a == null || a.isEmpty() || attrSeen.contains(a)) continue;
+                attrSeen.add(a);
+                labels.add(a); optMethodList.add("attr"); optAttrList.add(a); optKindList.add(3);
+            }
+        }
+        int sel = 0;
+        if (explicit) {
+            if ("text".equals(curMethod)) sel = 1;
+            else if ("attr".equals(curMethod) && "href".equalsIgnoreCase(curAttr)) sel = 2;
+            else if ("attr".equals(curMethod)) {
+                sel = -1;
+                for (int i = 3; i < optKindList.size(); i++) {
+                    if (optKindList.get(i) == 3 && curAttr.equals(optAttrList.get(i))) { sel = i; break; }
+                }
+                if (sel < 0) sel = 2;
+            } else sel = 0;
+        }
+        final String[] optionLabels = labels.toArray(new String[0]);
+        final String[] optionMethods = optMethodList.toArray(new String[0]);
+        final String[] optionAttrs = optAttrList.toArray(new String[0]);
+        final int selFinal = sel;
+        Spinner methodSpinner = new Spinner(this);
+        ArrayAdapter<String> ma = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, optionLabels) {
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                TextView tv = (TextView) super.getView(position, convertView, parent);
+                tv.setTextSize(12);
+                tv.setTextColor(color(R.color.txt));
+                tv.setSingleLine(true);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                return tv;
+            }
+        };
+        ma.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        methodSpinner.setAdapter(ma);
+        methodSpinner.setSelection(sel);
+        methodSpinner.setLayoutParams(new LinearLayout.LayoutParams(0, dp(36), 1.7f));
+        methodSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            boolean first = true;
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (first) {
+                    first = false;
+                    if (position == selFinal) return;
+                }
+                String m = optionMethods[position];
+                String a = optionAttrs[position];
+                String js;
+                if (optKindList.get(position) == 0) {
+                    js = "window.__SY && window.__SY.setMethod(" + JSONObject.quote(m) + ") && window.__SY.setAttr(" + JSONObject.quote(a) + ")";
+                } else {
+                    js = "window.__SY && window.__SY.setExtract(" + JSONObject.quote(m) + "," + JSONObject.quote(a) + ")";
+                }
+                callJs(js, MainActivity.this::fetchPickInfo);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        bar.addView(methodSpinner);
+        bar.addView(inspectorButton(showHtml ? "H" : "源", () -> callJs("window.__SY && window.__SY.setShowHtml(" + (!showHtml) + ")", this::fetchPickInfo)));
+        bar.addView(inspectorButton("选", () -> showRelatedDialog("children")));
+        bar.addView(inspectorButton("父", () -> callJs("window.__SY && window.__SY.move('parent')", this::fetchPickInfo)));
+        bar.addView(inspectorButton("子", () -> callJs("window.__SY && window.__SY.move('firstChild')", this::fetchPickInfo)));
+        View barGap = new View(this);
+        barGap.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 0.8f));
+        bar.addView(barGap);
+        TextView fullBtn = inspectorButton("全", () -> { inspectorFull = !inspectorFull; showInspector(); });
+        if (inspectorFull) fullBtn.setBackgroundResource(R.drawable.bg_panel_button_primary);
+        bar.addView(fullBtn);
+        bar.addView(inspectorButton("×", this::closeInspector));
+        rootBox.addView(bar);
+
+        // 第 2 层：规则区（一行：左边当前规则，右边父/同/子）
+        LinearLayout ruleRow = new LinearLayout(this);
+        ruleRow.setOrientation(LinearLayout.HORIZONTAL);
+        ruleRow.setGravity(Gravity.CENTER_VERTICAL);
+        ruleRow.setBackgroundColor(color(R.color.card));
+        ruleRow.setPadding(dp(8), dp(4), dp(8), dp(4));
+        ruleRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        TextView ruleView = new TextView(this);
+        ruleView.setText(rule);
+        ruleView.setTextSize(11);
+        ruleView.setTypeface(Typeface.MONOSPACE);
+        ruleView.setTextColor(color(R.color.txt));
+        ruleView.setSingleLine(true);
+        ruleView.setEllipsize(TextUtils.TruncateAt.END);
+        ruleView.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        ruleRow.addView(ruleView);
+        ruleRow.addView(inspectorButton("荐", this::showAutoCandidatesForCurrent));
+        ruleRow.addView(inspectorButton("接", this::showNetDialog));
+        ruleRow.addView(inspectorButton("父", () -> showRelatedDialog("parent")));
+        ruleRow.addView(inspectorButton("同", () -> showRelatedDialog("sibling")));
+        ruleRow.addView(inspectorButton("子", () -> showRelatedDialog("children")));
+        rootBox.addView(ruleRow);
+
+        // 第 3 层：选择层（标签源码树；H/源按钮切换）
+        if (showHtml) {
+            ScrollView codeV = new ScrollView(this);
+            codeV.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            codeV.setBackgroundColor(color(R.color.bg));
+            HorizontalScrollView codeH = new HorizontalScrollView(this);
+            codeH.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            codeH.setHorizontalScrollBarEnabled(true);
+            TextView codeView = new TextView(this);
+            String source = pickInfo.optString("html", "");
+            if (source == null || source.isEmpty()) source = "（没有源码）";
+            codeView.setText(highlightHtml(source));
+            codeView.setTextSize(10);
+            codeView.setTypeface(Typeface.MONOSPACE);
+            codeView.setTextIsSelectable(true);
+            codeView.setPadding(dp(8), dp(6), dp(8), dp(6));
+            codeH.addView(codeView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            codeV.addView(codeH, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            rootBox.addView(codeV);
+        } else {
+            JSONObject treeObj = pickInfo.optJSONObject("tree");
+            JSONArray treeItems = treeObj == null ? null : treeObj.optJSONArray("items");
+            boolean treeTruncated = treeObj != null && treeObj.optBoolean("truncated", false);
+            ScrollView treeV = new ScrollView(this);
+            treeV.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            treeV.setBackgroundColor(color(R.color.bg));
+            HorizontalScrollView treeH = new HorizontalScrollView(this);
+            treeH.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            treeH.setHorizontalScrollBarEnabled(true);
+            LinearLayout treeBox = new LinearLayout(this);
+            treeBox.setOrientation(LinearLayout.VERTICAL);
+            treeBox.setPadding(dp(2), dp(2), dp(2), dp(2));
+            if (treeItems != null && treeItems.length() > 0) {
+                renderTreeRange(treeBox, treeItems, 0, treeItems.length(), 0);
+            }
+            if (treeItems == null || treeItems.length() == 0) {
+                TextView empty = new TextView(this);
+                empty.setText("（没有标签）");
+                empty.setTextSize(11); empty.setTextColor(color(R.color.sub));
+                empty.setPadding(dp(8), dp(6), dp(8), dp(6));
+                treeBox.addView(empty);
+            }
+            if (treeTruncated) {
+                TextView note = new TextView(this);
+                note.setText("…（标签树过大，已截断）");
+                note.setTextSize(10); note.setTextColor(color(R.color.warn));
+                note.setPadding(dp(8), dp(6), dp(8), dp(6));
+                treeBox.addView(note);
+            }
+            treeH.addView(treeBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            treeV.addView(treeH, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            rootBox.addView(treeV);
+        }
+
+        // 第 4 层：结果层（默认只显示第一条，点击查看全部）
+        LinearLayout resultRow = new LinearLayout(this);
+        resultRow.setOrientation(LinearLayout.HORIZONTAL);
+        resultRow.setGravity(Gravity.CENTER_VERTICAL);
+        resultRow.setBackgroundColor(color(R.color.card));
+        resultRow.setPadding(dp(8), dp(4), dp(8), dp(4));
+        resultRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        TextView firstResult = new TextView(this);
+        String firstText = "（没有提取结果）";
+        if (results != null && results.length() > 0) firstText = "1. " + results.optString(0, "");
+        firstResult.setText(firstText);
+        firstResult.setTextSize(11);
+        firstResult.setTextColor(color(R.color.txt));
+        firstResult.setSingleLine(true);
+        firstResult.setEllipsize(TextUtils.TruncateAt.END);
+        firstResult.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        resultRow.addView(firstResult);
+        if (results != null && results.length() > 0) {
+            TextView all = new TextView(this);
+            all.setText("全部 ›");
+            all.setTextSize(11); all.setTextColor(color(R.color.label));
+            all.setPadding(dp(8), dp(4), dp(2), dp(4));
+            all.setOnClickListener(v -> showAllResultsDialog());
+            resultRow.addView(all);
+        }
+        resultRow.setOnClickListener(v -> showAllResultsDialog());
+        rootBox.addView(resultRow);
+
+        // 第 5 层：底部按钮
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setBackgroundColor(color(R.color.footer));
+        foot.setPadding(dp(8), dp(6), dp(8), dp(6));
+        foot.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        Button cancel = smallButton("取消");
+        cancel.setOnClickListener(v -> cancelPick());
+        Button ok = smallButton("确认");
+        ok.setBackgroundResource(R.drawable.bg_panel_button_primary);
+        ok.setOnClickListener(v -> confirmPick());
+        foot.addView(cancel); foot.addView(ok);
+        rootBox.addView(foot);
+
+        panelContainer.addView(rootBox);
+    }
+
+    private void showAllResultsDialog() {
+        if (pickInfo == null) return;
+        JSONObject probe = pickInfo.optJSONObject("probe");
+        final JSONArray fallback = probe == null ? null : probe.optJSONArray("results");
+        final int fallbackTotal = probe == null ? 0 : probe.optInt("total", probe.optInt("count", 0));
+        if (fallback == null || fallback.length() == 0) {
+            toast("没有提取结果");
+            return;
+        }
+        evalJsModule("pick", "window.__SY && window.__SY.allResults ? window.__SY.allResults() : '{}'", value -> {
+            JSONArray results = fallback;
+            int total = fallbackTotal;
+            try {
+                JSONObject o = new JSONObject(value);
+                JSONArray a = o.optJSONArray("results");
+                if (a != null && a.length() > 0) {
+                    results = a;
+                    total = o.optInt("total", total);
+                }
+            } catch (Exception ignored) {}
+            showResultsListDialog(results, total);
+        });
+    }
+
+    private void autoPickField(Field f) {
+        if (!isPickKind(f.kind, f.key)) { editFieldDialog(f); return; }
+        autoPick(f.key, f.kind, f.label);
+    }
+
+    private void autoPick(String key, String kind, String label) {
+        if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
+        pendingKey = key; pendingKind = kind; pendingLabel = label; pendingExtraIndex = -1;
+        picking = true; pickInfo = null;
+        treeExpanded.clear(); inspectorFull = false;
+        showWeb();
+        bannerText.setText("正在为 " + label + " 自动找候选…");
+        banner.setVisibility(View.VISIBLE);
+        syncBridge();
+        try {
+            JSONObject p = new JSONObject();
+            p.put("key", key); p.put("kind", kind); p.put("label", label); p.put("mode", mode);
+            final String pj = p.toString();
+            final String k = key, kd = kind;
+            ensureBridgeModule("pick", () -> webView.evaluateJavascript(
+                    "window.__SY && window.__SY.beginPick(" + JSONObject.quote(pj)
+                            + ") && window.__SY.autoCandidates(" + JSONObject.quote(k)
+                            + "," + JSONObject.quote(kd) + ")",
+                    v -> ui.post(() -> handleAutoCandidates(decodeJsString(v), true))));
+        } catch (Exception ignored) {}
+    }
+
+    private void showAutoCandidatesForCurrent() {
+        if (pendingKey == null) { toast("没有当前字段"); return; }
+        final String key = pendingKey;
+        final String kind = pendingKind == null ? "" : pendingKind;
+        evalJsModule("pick", "window.__SY && window.__SY.autoCandidates("
+                + JSONObject.quote(key) + "," + JSONObject.quote(kind) + ")", value -> handleAutoCandidates(value, false));
+    }
+
+    private void handleAutoCandidates(String value, boolean fromField) {
+        JSONArray arr = null;
+        String note = "没有找到自动候选，请手动点选";
+        try {
+            JSONObject o = new JSONObject(value);
+            arr = o.optJSONArray("candidates");
+            String n = o.optString("note", "");
+            if (!n.isEmpty()) note = n;
+        } catch (Exception ignored) {}
+        if (arr == null || arr.length() == 0) {
+            toast(note);
+            if (fromField) cancelPick();
+            return;
+        }
+        showAutoCandidatesList(arr);
+    }
+
+    private void showAutoCandidatesList(final JSONArray candidates) {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(4), dp(4), dp(4), dp(4));
+        final Dialog[] holder = new Dialog[1];
+        for (int i = 0; i < candidates.length(); i++) {
+            final int idx = i;
+            JSONObject c = candidates.optJSONObject(i);
+            if (c == null) continue;
+            String rule = c.optString("rule", "");
+            String reason = c.optString("reason", "");
+            String first = c.optString("first", "");
+            int count = c.optInt("count", 0);
+            StringBuilder sb = new StringBuilder();
+            sb.append(i + 1).append(". ").append(rule);
+            if (!reason.isEmpty() || count > 0) {
+                sb.append("\n").append(reason);
+                if (count > 0) sb.append(" · 命中 ").append(count);
+            }
+            if (!first.isEmpty()) sb.append("\n").append(first);
+            TextView row = new TextView(this);
+            row.setText(sb.toString());
+            row.setTextSize(11);
+            row.setTextColor(color(R.color.txt));
+            row.setTypeface(Typeface.MONOSPACE);
+            row.setPadding(dp(8), dp(8), dp(8), dp(8));
+            row.setLineSpacing(0, 1.2f);
+            row.setBackgroundResource(R.drawable.bg_dbgstat);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(4);
+            row.setLayoutParams(lp);
+            row.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                applyAutoCandidate(idx);
+            });
+            box.addView(row);
+        }
+        sv.addView(box);
+        holder[0] = showBottomSheet("自动候选（点选一项）", sv, 340);
+    }
+
+    private void applyAutoCandidate(int index) {
+        if (pendingKey == null) { toast("没有当前字段"); return; }
+        final String key = pendingKey;
+        final String kind = pendingKind == null ? "" : pendingKind;
+        evalJsModule("pick", "window.__SY && window.__SY.applyAutoCandidate("
+                + JSONObject.quote(key) + "," + JSONObject.quote(kind) + "," + index + ")", value -> {
+            try {
+                JSONObject info = new JSONObject(value);
+                if (!info.optBoolean("ok", false)) {
+                    toast(info.optString("note", "候选应用失败"));
+                    fetchPickInfo();
+                    return;
+                }
+                pickInfo = info;
+                treeExpanded.clear();
+                treeExpanded.add(0);
+                showInspector();
+            } catch (Exception e) {
+                fetchPickInfo();
+            }
+        });
+    }
+
+    private void showNetDialog() {
+        if (pendingKey == null) { toast("没有当前字段"); return; }
+        evalJsModule("net", "window.__SY && window.__SY.netList ? window.__SY.netList() : '{}'", value -> {
+            try {
+                JSONObject o = new JSONObject(value);
+                JSONArray items = o.optJSONArray("items");
+                if (items == null || items.length() == 0) {
+                    toast("还没有捕获到 JSON 接口：刷新页面或点一次加载更多后再试");
+                    return;
+                }
+                showNetListDialog(items);
+            } catch (Exception e) {
+                toast("读取接口列表失败");
+            }
+        });
+    }
+
+    private void showNetListDialog(final JSONArray items) {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(4), dp(4), dp(4), dp(4));
+        final Dialog[] holder = new Dialog[1];
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            final int id = it.optInt("id", -1);
+            String url = it.optString("url", "");
+            String method = it.optString("method", "GET");
+            int status = it.optInt("status", 0);
+            int size = it.optInt("size", 0);
+            String preview = it.optString("preview", "");
+            StringBuilder sb = new StringBuilder();
+            sb.append("#").append(id).append(" ").append(method).append(" ").append(status)
+                    .append(" · ").append(formatBytes(size));
+            sb.append("\n").append(url);
+            if (!preview.isEmpty()) sb.append("\n").append(preview);
+            TextView row = new TextView(this);
+            row.setText(sb.toString());
+            row.setTextSize(10);
+            row.setTextColor(color(R.color.txt));
+            row.setTypeface(Typeface.MONOSPACE);
+            row.setPadding(dp(8), dp(8), dp(8), dp(8));
+            row.setLineSpacing(0, 1.2f);
+            row.setBackgroundResource(R.drawable.bg_dbgstat);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(4);
+            row.setLayoutParams(lp);
+            row.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                showNetCandidates(id);
+            });
+            box.addView(row);
+        }
+        sv.addView(box);
+        holder[0] = showBottomSheet("接口响应（点选一个 JSON）", sv, 360);
+    }
+
+    private void showNetCandidates(final int id) {
+        if (pendingKey == null) return;
+        final String key = pendingKey;
+        final String kind = pendingKind == null ? "" : pendingKind;
+        evalJsModule("net", "window.__SY && window.__SY.netCandidates ? window.__SY.netCandidates("
+                + id + "," + JSONObject.quote(key) + "," + JSONObject.quote(kind) + ") : '{}'", value -> {
+            try {
+                JSONObject o = new JSONObject(value);
+                if (!o.optBoolean("ok", false)) {
+                    toast(o.optString("error", "无法解析这个接口"));
+                    return;
+                }
+                JSONArray cands = o.optJSONArray("candidates");
+                if (cands == null || cands.length() == 0) {
+                    toast("接口里没有找到匹配当前字段的候选");
+                    return;
+                }
+                showNetCandidatesList(cands);
+            } catch (Exception e) {
+                toast("接口候选解析失败");
+            }
+        });
+    }
+
+    private void showNetCandidatesList(final JSONArray candidates) {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(4), dp(4), dp(4), dp(4));
+        final Dialog[] holder = new Dialog[1];
+        for (int i = 0; i < candidates.length(); i++) {
+            JSONObject c = candidates.optJSONObject(i);
+            if (c == null) continue;
+            final String rule = c.optString("rule", "");
+            String reason = c.optString("reason", "");
+            String baseRule = c.optString("baseRule", "");
+            String preview = c.optString("preview", "");
+            int count = c.optInt("count", 0);
+            StringBuilder sb = new StringBuilder();
+            sb.append(i + 1).append(". ").append(rule);
+            if (!reason.isEmpty() || count > 0) {
+                sb.append("\n").append(reason);
+                if (count > 0) sb.append(" · ").append(count).append(" 项");
+            }
+            if (!baseRule.isEmpty()) sb.append("\n列表规则：").append(baseRule);
+            if (!preview.isEmpty()) sb.append("\n").append(preview);
+            TextView row = new TextView(this);
+            row.setText(sb.toString());
+            row.setTextSize(11);
+            row.setTextColor(color(R.color.txt));
+            row.setTypeface(Typeface.MONOSPACE);
+            row.setPadding(dp(8), dp(8), dp(8), dp(8));
+            row.setLineSpacing(0, 1.2f);
+            row.setBackgroundResource(R.drawable.bg_dbgstat);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(4);
+            row.setLayoutParams(lp);
+            row.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                applyNetRule(pendingKey, rule);
+            });
+            box.addView(row);
+        }
+        sv.addView(box);
+        holder[0] = showBottomSheet("接口规则候选（点选应用）", sv, 360);
+    }
+
+    private void applyNetRule(String key, String rule) {
+        if (key == null || key.isEmpty() || rule == null || rule.isEmpty()) return;
+        if (key.startsWith("kit.")) { toast("接口规则暂不支持内容套件字段"); return; }
+        rules().put(key, rule);
+        saveState();
+        clearPick();
+        showEdit();
+        toast("已应用接口规则，可在「调试」里复核");
+    }
+
+    private Dialog showBottomSheet(String title, View content, int heightDp) {
+        final Dialog dlg = new Dialog(this);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(true);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundResource(R.drawable.bg_bottom_sheet);
+        root.setPadding(dp(10), dp(6), dp(10), dp(10));
+        View handle = new View(this);
+        handle.setBackgroundResource(R.drawable.bg_handle);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(42), dp(4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        handle.setLayoutParams(hlp);
+        root.addView(handle);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(4), dp(6), dp(4), dp(4));
+        TextView titleView = new TextView(this);
+        titleView.setText(title);
+        titleView.setTextSize(14);
+        titleView.setTextColor(color(R.color.white));
+        titleView.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(titleView);
+        TextView close = new TextView(this);
+        close.setText("关闭");
+        close.setTextSize(12);
+        close.setTextColor(color(R.color.label));
+        close.setPadding(dp(8), dp(4), dp(4), dp(4));
+        close.setOnClickListener(v -> dlg.dismiss());
+        head.addView(close);
+        root.addView(head);
+        content.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)));
+        root.addView(content);
+        dlg.setContentView(root);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setGravity(Gravity.BOTTOM);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(lp);
+            w.setDimAmount(0.35f);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
+        dlg.show();
+        return dlg;
+    }
+
+    private void showResultsListDialog(JSONArray results, int total) {
+        final String[] items = new String[results == null ? 0 : results.length()];
+        for (int i = 0; i < items.length; i++) {
+            items[i] = (i + 1) + ". " + (results == null ? "" : results.optString(i, ""));
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, 0, items) {
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                TextView tv;
+                if (convertView instanceof TextView) {
+                    tv = (TextView) convertView;
+                } else {
+                    tv = new TextView(MainActivity.this);
+                    tv.setTextSize(11);
+                    tv.setTextColor(color(R.color.txt));
+                    tv.setPadding(dp(8), dp(6), dp(8), dp(6));
+                    tv.setBackgroundColor(color(R.color.bg));
+                }
+                tv.setText(getItem(position));
+                return tv;
+            }
+        };
+        ListView listView = new ListView(this);
+        listView.setAdapter(adapter);
+        listView.setBackgroundColor(color(R.color.bg));
+        listView.setDivider(null);
+        listView.setDividerHeight(0);
+        String title = "提取结果";
+        if (total > 0) title += " · 共 " + total + " 条";
+        if (total > items.length && items.length > 0) title += "（显示前 " + items.length + " 条）";
+        showBottomSheet(title, listView, 340);
+    }
+
+    private void showRelatedDialog(final String relation) {
+        if (!"inspector".equals(panel) || pickInfo == null) return;
+        final String title = "parent".equals(relation) ? "选择父级标签"
+                : "sibling".equals(relation) ? "选择同级标签" : "选择子级标签";
+        evalJsModule("pick", "window.__SY && window.__SY.related ? window.__SY.related(" + JSONObject.quote(relation) + ") : '{}'", value -> {
+            try {
+                JSONObject o = new JSONObject(value);
+                JSONArray items = o.optJSONArray("items");
+                if (items == null || items.length() == 0) {
+                    toast("没有可选的" + title.substring(2, 4) + "标签");
+                    return;
+                }
+                showRelatedListDialog(title, items);
+            } catch (Exception e) {
+                toast("读取标签失败");
+            }
+        });
+    }
+
+    private void showRelatedListDialog(String title, JSONArray items) {
+        final Dialog[] dlg = new Dialog[1];
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(4), dp(4), dp(4), dp(4));
+        for (int i = 0; i < items.length(); i++) {
+            final JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            final int index = it.optInt("i", i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(10), dp(7), dp(10), dp(7));
+            row.setClickable(true);
+            TextView label = new TextView(this);
+            label.setText(it.optString("label", ""));
+            label.setTextSize(12); label.setTypeface(Typeface.MONOSPACE);
+            label.setTextColor(color(R.color.label));
+            label.setSingleLine(true); label.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(label);
+            String content = it.optString("content", "");
+            if (!content.isEmpty()) {
+                TextView tv = new TextView(this);
+                tv.setText(content);
+                tv.setTextSize(11); tv.setTextColor(color(R.color.sub));
+                tv.setMaxLines(2); tv.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(tv);
+            }
+            row.setOnClickListener(v -> {
+                if (dlg[0] != null) dlg[0].dismiss();
+                callJs("window.__SY && window.__SY.selectRelated(" + index + ")", MainActivity.this::fetchPickInfo);
+            });
+            list.addView(row);
+            View line = new View(this);
+            line.setBackgroundColor(color(R.color.line));
+            line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+            list.addView(line);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        dlg[0] = showBottomSheet(title, scroll, 360);
+    }
+
+    private String prettyHtml(String html) {
+        if (html == null) return "";
+        String s = html.replace("\r\n", "\n").replace("\r", "\n");
+        try {
+            java.util.regex.Pattern p = java.util.regex.Pattern.compile("<!--[\\s\\S]*?-->|<[^>]+>|[^<]+");
+            java.util.regex.Matcher m = p.matcher(s);
+            StringBuilder out = new StringBuilder();
+            int depth = 0;
+            while (m.find()) {
+                String tok = m.group();
+                if (tok.startsWith("<!--")) {
+                    out.append(htmlIndent(depth)).append(tok.trim()).append('\n');
+                } else if (tok.startsWith("</")) {
+                    if (depth > 0) depth--;
+                    out.append(htmlIndent(depth)).append(tok.trim()).append('\n');
+                } else if (tok.startsWith("<")) {
+                    String t = tok.trim();
+                    out.append(htmlIndent(depth)).append(t).append('\n');
+                    if (!t.endsWith("/>") && !isVoidTag(t)) depth++;
+                } else {
+                    String t = tok.trim().replaceAll("\\s+", " ");
+                    if (!t.isEmpty()) out.append(htmlIndent(depth)).append(t).append('\n');
+                }
+            }
+            String res = out.toString();
+            if (res.length() > 30000) res = res.substring(0, 30000) + "\n…（源码过长，已截断显示）";
+            return res;
+        } catch (Exception e) {
+            return html;
+        }
+    }
+
+    private String htmlIndent(int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) sb.append("  ");
+        return sb.toString();
+    }
+
+    private boolean isVoidTag(String tok) {
+        String t = tok.toLowerCase(java.util.Locale.US);
+        return t.startsWith("<img") || t.startsWith("<br") || t.startsWith("<hr")
+                || t.startsWith("<input") || t.startsWith("<meta") || t.startsWith("<link")
+                || t.startsWith("<source") || t.startsWith("<area") || t.startsWith("<base")
+                || t.startsWith("<col") || t.startsWith("<embed") || t.startsWith("<param")
+                || t.startsWith("<track") || t.startsWith("<wbr");
+    }
+
+    private void addFieldColor(SpannableStringBuilder sb, int start, int end, int color) {
+        if (start < 0) start = 0;
+        if (end > sb.length()) end = sb.length();
+        if (end > start) sb.setSpan(new ForegroundColorSpan(color), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    private int findTagEnd(String s, int from) {
+        char q = 0;
+        for (int i = from; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (q != 0) {
+                if (c == q) q = 0;
+            } else if (c == '"' || c == '\'') {
+                q = c;
+            } else if (c == '>') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private CharSequence highlightHtml(String html) {
+        return colorHtml(prettyHtml(html));
+    }
+
+    private CharSequence highlightTag(String tag) {
+        return colorHtml(tag == null ? "" : tag);
+    }
+
+    private CharSequence colorHtml(String s) {
+        if (s == null) s = "";
+        SpannableStringBuilder sb = new SpannableStringBuilder(s);
+        if (s.isEmpty()) return sb;
+        sb.setSpan(new ForegroundColorSpan(0xFFDDE3EA), 0, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int i = 0;
+        while (i < s.length()) {
+            int lt = s.indexOf('<', i);
+            if (lt < 0) break;
+            if (s.startsWith("<!--", lt)) {
+                int end = s.indexOf("-->", lt + 4);
+                if (end < 0) end = s.length() - 3;
+                addFieldColor(sb, lt, end + 3, 0xFF7F8C8D);
+                i = end + 3;
+                continue;
+            }
+            int gt = findTagEnd(s, lt + 1);
+            if (gt < 0) {
+                addFieldColor(sb, lt, s.length(), 0xFF6F7A85);
+                break;
+            }
+            addFieldColor(sb, lt, lt + 1, 0xFF6F7A85);
+            int p = lt + 1;
+            if (p < s.length() && s.charAt(p) == '/') {
+                addFieldColor(sb, p, p + 1, 0xFF6F7A85);
+                p++;
+            }
+            int nameStart = p;
+            while (p < gt && !Character.isWhitespace(s.charAt(p)) && s.charAt(p) != '/' && s.charAt(p) != '>') p++;
+            addFieldColor(sb, nameStart, p, 0xFF4FC3F7);
+            while (p < gt) {
+                char c = s.charAt(p);
+                if (Character.isWhitespace(c)) { p++; continue; }
+                if (c == '/') {
+                    addFieldColor(sb, p, p + 1, 0xFF6F7A85);
+                    p++;
+                    continue;
+                }
+                int ns = p;
+                while (p < gt && !Character.isWhitespace(s.charAt(p)) && s.charAt(p) != '=' && s.charAt(p) != '>') p++;
+                addFieldColor(sb, ns, p, 0xFFB0BEC5);
+                while (p < gt && Character.isWhitespace(s.charAt(p))) p++;
+                if (p < gt && s.charAt(p) == '=') {
+                    addFieldColor(sb, p, p + 1, 0xFF6F7A85);
+                    p++;
+                    while (p < gt && Character.isWhitespace(s.charAt(p))) p++;
+                    if (p < gt) {
+                        char q = s.charAt(p);
+                        if (q == '"' || q == '\'') {
+                            int vs = p;
+                            p++;
+                            while (p < gt && s.charAt(p) != q) p++;
+                            if (p < gt) p++;
+                            addFieldColor(sb, vs, p, 0xFFA5D6A7);
+                        } else {
+                            int vs = p;
+                            while (p < gt && !Character.isWhitespace(s.charAt(p)) && s.charAt(p) != '>') p++;
+                            addFieldColor(sb, vs, p, 0xFFA5D6A7);
+                        }
+                    }
+                }
+            }
+            if (gt < s.length()) addFieldColor(sb, gt, gt + 1, 0xFF6F7A85);
+            i = gt + 1;
+        }
+        return sb;
+    }
+
+    private void showChildrenDialog() {
+        if (pickInfo == null) return;
+        JSONArray ch = pickInfo.optJSONArray("children");
+        if (ch == null || ch.length() == 0) { toast("没有子标签"); return; }
+        String[] items = new String[ch.length()];
+        for (int i = 0; i < ch.length(); i++) {
+            JSONObject o = ch.optJSONObject(i);
+            String label = o == null ? "" : o.optString("label", "");
+            String text = o == null ? "" : o.optString("text", "");
+            if (text.length() > 24) text = text.substring(0, 24) + "…";
+            items[i] = label + (text.isEmpty() ? "" : "  " + text);
+        }
+        new AlertDialog.Builder(this).setTitle("选子标签")
+            .setItems(items, (d, which) -> callJs("window.__SY && window.__SY.selectChild(" + which + ")", this::fetchPickInfo))
+            .setNegativeButton("取消", null).show();
+    }
+
+    private void updateKitSelection(String sub, String sel, String attr) {
+        try {
+            JSONObject s = kit.optJSONObject("sel");
+            if (s == null) { s = new JSONObject(); kit.put("sel", s); }
+            JSONObject a = kit.optJSONObject("attr");
+            if (a == null) { a = new JSONObject(); kit.put("attr", a); }
+            if (sel == null) sel = "";
+            s.put(sub, sel);
+            if (attr != null && !attr.isEmpty()) a.put(sub, attr); else a.remove(sub);
+        } catch (Exception ignored) {}
+    }
+
+    private void confirmPick() {
+        if (pickInfo == null) { toast("还没有选中元素"); return; }
+        final String key = pendingKey, kind = pendingKind;
+        final int extraIndex = pendingExtraIndex;
+        if (key == null) return;
+        final String rule = pickInfo.optString("rule", "");
+        if (rule == null || rule.isEmpty()) { toast("没有生成规则"); return; }
+        if (key.startsWith("kit.")) {
+            final String sub = key.substring(4);
+            evalJsModule("pick", "window.__SY && window.__SY.getKitSelection ? window.__SY.getKitSelection() : '{}'", value -> {
+                final String[] chosenSel = {""};
+                try {
+                    JSONObject si = new JSONObject(value);
+                    String sel = si.optString("sel", ""), attr = si.optString("attr", "");
+                    chosenSel[0] = sel;
+                    if (extraIndex >= 0) {
+                        if (!updateKitExtraSelection(extraIndex, sel, attr)) { toast("保存选择失败"); return; }
+                        generateKitRule();
+                        return;
+                    }
+                    updateKitSelection(sub, sel, attr);
+                } catch (Exception e) {
+                    toast("保存选择失败");
+                    return;
+                }
+                if ("page".equals(sub)) {
+                    evalJsModule("kit", "window.__SY && window.__SY.findPager ? window.__SY.findPager(" + JSONObject.quote(chosenSel[0]) + ") : '{}'", pv -> {
+                        try {
+                            JSONObject p = new JSONObject(pv);
+                            int pages = p.optInt("pages", 0);
+                            if (pages > 1) kit.put("pages", pages); else kit.remove("pages");
+                        } catch (Exception ignored) {}
+                        generateKitRule();
+                    });
+                } else {
+                    generateKitRule();
+                }
+            });
+            return;
+        }
+        final String doneLabel = pendingLabel == null ? key : pendingLabel;
+        rules().put(key, rule);
+        clearPick();
+        saveState();
+        showEdit();
+        toast("已回填 " + doneLabel);
+    }
+
+    private TextView segButton(String text, boolean selected, Runnable action) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextSize(12); t.setTextColor(color(R.color.white));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(10), dp(6), dp(10), dp(6));
+        t.setBackgroundResource(selected ? R.drawable.bg_panel_button_primary : R.drawable.bg_panel_button);
+        t.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(4);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private void showDebug() {
+        panel = "debug";
+        if (debugType == null) debugType = mode;
+        clearPick();
+        setSplitView(false, true);
+        setNavSelected(navBox(navDebug));
+        panelContainer.removeAllViews();
+        debugLogView = null;
+        debugLogScroll = null;
+        debugStatusView = null;
+        readStatusView = null;
+        debugStartButton = null;
+        debugStopButton = null;
+        debugHealthButton = null;
+        readConnectButton = null;
+        LinearLayout rootBox = new LinearLayout(this);
+        rootBox.setOrientation(LinearLayout.VERTICAL);
+        rootBox.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setBackgroundColor(color(R.color.title));
+        head.setPadding(dp(10), 0, dp(8), 0);
+        head.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        TextView title = new TextView(this);
+        title.setText("调试 · 阅读 App");
+        title.setTextSize(15); title.setTextColor(color(R.color.white));
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView backWeb = headButton("‹ 网页");
+        backWeb.setOnClickListener(v -> showWeb());
+        head.addView(backWeb);
+        head.addView(title);
+        TextView home = headButton("⌂");
+        home.setOnClickListener(v -> showHome());
+        head.addView(home);
+        rootBox.addView(head);
+        rootBox.addView(buildDebugTabs());
+
+        if ("read".equals(debugPane)) rootBox.addView(buildReadPane());
+        else rootBox.addView(buildDebugPane());
+        panelContainer.addView(rootBox);
+        updateDebugUi();
+    }
+
+    private LinearLayout buildDebugTabs() {
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setBackgroundColor(color(R.color.bg));
+        tabs.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        String[] panes = {"debug", "read"};
+        for (final String paneName : panes) {
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            TextView label = new TextView(this);
+            label.setText("debug".equals(paneName) ? "调试" : "读取源");
+            label.setTextSize(13);
+            label.setGravity(Gravity.CENTER);
+            boolean active = paneName.equals(debugPane);
+            label.setTextColor(color(active ? R.color.white : R.color.sub));
+            label.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            View line = new View(this);
+            line.setBackgroundColor(active ? color(R.color.label) : 0x00000000);
+            line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
+            col.addView(label); col.addView(line);
+            col.setOnClickListener(v -> { debugPane = paneName; showDebug(); });
+            tabs.addView(col);
+        }
+        return tabs;
+    }
+
+    private LinearLayout statusBox(TextView tv) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setBackgroundResource(R.drawable.bg_dbgstat);
+        View bar = new View(this);
+        bar.setBackgroundColor(color(R.color.title));
+        bar.setLayoutParams(new LinearLayout.LayoutParams(dp(3), ViewGroup.LayoutParams.MATCH_PARENT));
+        wrap.addView(bar);
+        tv.setPadding(dp(10), dp(8), dp(10), dp(8));
+        tv.setLineSpacing(dp(2), 1f);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        wrap.addView(tv);
+        return wrap;
+    }
+
+    private LinearLayout debugRow(String label, View content) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(3), dp(8), dp(3));
+        TextView lb = new TextView(this);
+        lb.setText(label); lb.setTextSize(12); lb.setTextColor(color(R.color.label));
+        lb.setLayoutParams(new LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(lb);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (content != null) box.addView(content);
+        row.addView(box);
+        return row;
+    }
+
+    private void addDebugRow(LinearLayout pane, String label, View content) {
+        pane.addView(debugRow(label, content));
+        View line = new View(this);
+        line.setBackgroundColor(color(R.color.line));
+        line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        pane.addView(line);
+    }
+
+    private String debugTypeName(String t) { return "book".equals(t) ? "书源" : "订阅源"; }
+    private String debugBase() {
+        try { return LegadoClient.baseUrl(host, port); }
+        catch (Exception e) { return "http://" + host + ":" + port; }
+    }
+
+    private LinearLayout buildDebugPane() {
+        LinearLayout pane = new LinearLayout(this);
+        pane.setOrientation(LinearLayout.VERTICAL);
+        pane.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        debugStatusView = new TextView(this);
+        debugStatusView.setTextSize(11);
+        debugStatusView.setTextColor(color(R.color.txt));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.setMargins(dp(10), dp(8), dp(10), dp(4));
+        pane.addView(statusBox(debugStatusView), slp);
+
+        EditText hEt = makeSmallEdit(host, "192.168.5.60", 0);
+        hEt.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1));
+        hEt.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) { host = s.toString().trim(); saveSettings(); debugTargetChanged(); }
+        });
+        addDebugRow(pane, "主机", hEt);
+
+        EditText pEt = makeSmallEdit(port, "1122", 5);
+        pEt.setLayoutParams(new LinearLayout.LayoutParams(dp(120), dp(40)));
+        pEt.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) { port = s.toString().trim(); saveSettings(); debugTargetChanged(); }
+        });
+        addDebugRow(pane, "端口", pEt);
+
+        EditText wEt = makeSmallEdit(wsPort, "1123（端口+1 自动）", 5);
+        wEt.setLayoutParams(new LinearLayout.LayoutParams(dp(200), dp(40)));
+        wEt.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) { wsPort = s.toString().trim(); saveSettings(); debugTargetChanged(); }
+        });
+        addDebugRow(pane, "调试口", wEt);
+
+        LinearLayout typeBox = new LinearLayout(this);
+        typeBox.setOrientation(LinearLayout.HORIZONTAL);
+        typeBox.setGravity(Gravity.CENTER_VERTICAL);
+        typeBox.addView(segButton("订阅源", "rss".equals(debugType), () -> { stopDebug(); debugType = "rss"; debugKey = ""; showDebug(); }));
+        typeBox.addView(segButton("书源", "book".equals(debugType), () -> { stopDebug(); debugType = "book"; debugKey = ""; showDebug(); }));
+        addDebugRow(pane, "类型", typeBox);
+
+        EditText kEt = makeSmallEdit(debugKey, "书源填书名；订阅源填要调试的网址（默认源地址）", 0);
+        kEt.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1));
+        kEt.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) { debugKey = s.toString(); }
+        });
+        addDebugRow(pane, "关键词", kEt);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setPadding(dp(8), dp(6), dp(8), dp(2));
+        Button bProbe = debugButton("连接测试", false);
+        bProbe.setOnClickListener(v -> probeLegado(null));
+        bar.addView(bProbe);
+        Button bPush = debugButton("推送当前源", false);
+        bPush.setOnClickListener(v -> pushCurrent());
+        bar.addView(bPush);
+        debugHealthButton = debugButton("体检", false);
+        debugHealthButton.setOnClickListener(v -> runHealthCheck());
+        bar.addView(debugHealthButton);
+        debugStartButton = debugButton("开始调试", true);
+        debugStartButton.setOnClickListener(v -> startDebug());
+        bar.addView(debugStartButton);
+        pane.addView(bar);
+
+        debugStopButton = debugButton("停止", false);
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        stopLp.setMargins(dp(10), dp(2), dp(10), dp(4));
+        debugStopButton.setLayoutParams(stopLp);
+        debugStopButton.setOnClickListener(v -> stopDebug());
+        pane.addView(debugStopButton);
+
+        debugLogScroll = new ScrollView(this);
+        LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+        logLp.setMargins(dp(10), dp(4), dp(10), dp(8));
+        debugLogScroll.setLayoutParams(logLp);
+        debugLogScroll.setBackgroundResource(R.drawable.bg_dblog);
+        debugLogView = new TextView(this);
+        debugLogView.setText(debugLogText.toString());
+        debugLogView.setTextSize(10); debugLogView.setTypeface(Typeface.MONOSPACE);
+        debugLogView.setTextColor(0xFFCFD8DC);
+        debugLogView.setBackgroundColor(0x00000000);
+        debugLogView.setPadding(dp(8), dp(6), dp(8), dp(6));
+        debugLogView.setTextIsSelectable(true);
+        debugLogScroll.addView(debugLogView);
+        pane.addView(debugLogScroll);
+        debugLogScroll.post(() -> debugLogScroll.fullScroll(View.FOCUS_DOWN));
+        return pane;
+    }
+
+    private TextView smallLabel(String text) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextSize(11); t.setTextColor(color(R.color.label));
+        t.setPadding(dp(4), 0, dp(4), 0);
+        return t;
+    }
+    private EditText makeSmallEdit(String value, String hint, int maxLen) {
+        EditText et = new EditText(this);
+        et.setText(value); et.setHint(hint);
+        et.setTextSize(11); et.setTextColor(color(R.color.txt)); et.setHintTextColor(0xFF78909C);
+        et.setSingleLine(true); et.setBackgroundResource(R.drawable.bg_input);
+        et.setPadding(dp(6), dp(4), dp(6), dp(4));
+        if (maxLen > 0) et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(maxLen)});
+        return et;
+    }
+    private Button debugButton(String text, boolean primary) {
+        Button b = new Button(this);
+        b.setText(text); b.setTextSize(11); b.setTextColor(color(R.color.white)); b.setAllCaps(false);
+        b.setBackgroundResource(primary ? R.drawable.bg_panel_button_primary : R.drawable.bg_panel_button);
+        b.setPadding(dp(2), 0, dp(2), 0);
+        b.setMinWidth(0); b.setMinHeight(0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(36), 1);
+        lp.leftMargin = dp(2); lp.rightMargin = dp(2);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void appendDebug(String line) {
+        if (line == null) return;
+        String ts = android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis()).toString();
+        debugLogText.append(ts).append(' ').append(line).append('\n');
+        if (debugLogText.length() > 80000) {
+            int cut = debugLogText.indexOf("\n", debugLogText.length() - 60000);
+            if (cut > 0) debugLogText.delete(0, cut + 1);
+        }
+        if (debugLogView != null) {
+            debugLogView.setText(debugLogText.toString());
+            if (debugLogScroll != null) debugLogScroll.post(() -> debugLogScroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+    private void setDebugStatus(String s) {
+        debugStatusText = s == null ? "" : s;
+        updateDebugUi();
+    }
+
+    private void updateDebugUi() {
+        if (debugStatusView != null) debugStatusView.setText(buildDebugStatusSpan());
+        if (readStatusView != null) {
+            if (legadoConnected) readStatusView.setText("已连接 " + debugBase() + " · 当前显示 " + debugTypeName(mgrType));
+            else readStatusView.setText("尚未连接到阅读 App：点「连接阅读 App」自动探测，再点「读取全部」拉取源列表。");
+        }
+        if (debugStartButton != null) {
+            debugStartButton.setText("调试中".equals(debugStatusText) ? "重新调试" : "开始调试");
+        }
+        if (debugStopButton != null) {
+            boolean on = debugSession != null || healthRunning;
+            debugStopButton.setEnabled(on);
+            debugStopButton.setAlpha(on ? 1f : 0.55f);
+        }
+        if (debugHealthButton != null) {
+            debugHealthButton.setEnabled(!healthRunning);
+            debugHealthButton.setAlpha(healthRunning ? 0.55f : 1f);
+            debugHealthButton.setText(healthRunning ? "体检中…" : "体检");
+        }
+        if (readConnectButton != null) readConnectButton.setText(legadoConnected ? "刷新列表" : "连接阅读 App");
+    }
+
+    private void appendVal(SpannableStringBuilder sb, String v, int c) {
+        int start = sb.length();
+        sb.append(v == null ? "" : v);
+        sb.setSpan(new ForegroundColorSpan(c), start, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    private SpannableStringBuilder buildDebugStatusSpan() {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        int orange = color(R.color.label);
+        sb.append("源列表 "); appendVal(sb, debugBase(), orange);
+        sb.append(" · 调试口 "); appendVal(sb, String.valueOf(wsPortNum()), orange);
+        if (debugWsOpen != null) {
+            sb.append(" ");
+            appendVal(sb, debugWsOpen ? "可用" : "不可用", debugWsOpen ? color(R.color.ok) : color(R.color.warn));
+        }
+        sb.append(" · ");
+        String st = debugStatusText.isEmpty() ? "未连接" : debugStatusText;
+        appendVal(sb, st, ("已连接".equals(st) || "调试中".equals(st)) ? color(R.color.ok) : color(R.color.warn));
+        sb.append("\nApp 内书源 "); appendVal(sb, String.valueOf(debugBookCount), orange);
+        sb.append(" 条 · 订阅源 "); appendVal(sb, String.valueOf(debugRssCount), orange); sb.append(" 条");
+        return sb;
+    }
+
+    private void debugTargetChanged() {
+        if (legadoConnected || debugBookCount != 0 || debugRssCount != 0 || debugWsOpen != null) {
+            legadoConnected = false;
+            debugBookCount = 0;
+            debugRssCount = 0;
+            debugWsOpen = null;
+            if (!"调试中".equals(debugStatusText)) debugStatusText = "未连接";
+            updateDebugUi();
+        }
+    }
+
+    private String legadoBase() throws Exception { return LegadoClient.baseUrl(host, port); }
+    private int wsPortNum() {
+        try {
+            if (wsPort != null && !wsPort.trim().isEmpty()) return Integer.parseInt(wsPort.trim());
+            return Integer.parseInt(port.trim()) + 1;
+        } catch (Exception e) { return 1123; }
+    }
+    private JSONObject buildSourceFor(String type) throws Exception {
+        if ("book".equals(type)) return SourceJson.buildBook(bookRules, enabled, cookieJar);
+        return SourceJson.buildRss(rssRules, enabled, singleUrl, cookieJar, enableJs, loadBase);
+    }
+    private String sourceUrlFor(String type) {
+        String u = "book".equals(type) ? bookRules.get("bookSourceUrl") : rssRules.get("sourceUrl");
+        return u == null ? "" : u.trim();
+    }
+    private String sourceNameFor(String type) {
+        String n = "book".equals(type) ? bookRules.get("bookSourceName") : rssRules.get("sourceName");
+        return n == null ? "" : n.trim();
+    }
+    private int countSources(String body) {
+        try {
+            String t = body.trim();
+            if (t.startsWith("[")) return new JSONArray(t).length();
+            JSONObject o = new JSONObject(t);
+            JSONArray a = o.optJSONArray("data");
+            return a == null ? 0 : a.length();
+        } catch (Exception e) { return 0; }
+    }
+
+    private void probeLegado(final Runnable after) {
+        final String base;
+        try { base = legadoBase(); } catch (Exception e) { appendDebug("连接测试失败：" + e.getMessage()); return; }
+        setDebugStatus("连接中…");
+        final int ws = wsPortNum();
+        new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            LegadoClient.HttpResult rr = LegadoClient.get(base, "/getRssSources", 10000);
+            LegadoClient.HttpResult rb = LegadoClient.get(base, "/getBookSources", 15000);
+            boolean ok = rr.ok || rb.ok;
+            int rss = rr.ok ? countSources(rr.body) : 0;
+            int book = rb.ok ? countSources(rb.body) : 0;
+            boolean wsOpen = false;
+            if (ok) {
+                try {
+                    String hostOnly = new URL(base).getHost();
+                    Socket socket = new Socket();
+                    socket.connect(new InetSocketAddress(hostOnly, ws), 600);
+                    wsOpen = true;
+                    socket.close();
+                } catch (Exception ignored) {}
+            }
+            long ms = System.currentTimeMillis() - t0;
+            final boolean success = ok;
+            final int rssCount = rss, bookCount = book;
+            final boolean wsAvailable = wsOpen;
+            ui.post(() -> {
+                if (success) {
+                    legadoConnected = true;
+                    debugRssCount = rssCount;
+                    debugBookCount = bookCount;
+                    debugWsOpen = wsAvailable;
+                    setDebugStatus("已连接");
+                    appendDebug("已连接 " + base + "｜书源 " + bookCount + " 条 · 订阅源 " + rssCount + " 条（" + ms + "ms）");
+                    appendDebug("调试口 " + ws + "：" + (wsAvailable ? "有服务在监听" : "没有服务在监听（WebSocket 调试通道连不上）"));
+                    if (after != null) after.run();
+                } else {
+                    legadoConnected = false;
+                    debugRssCount = 0;
+                    debugBookCount = 0;
+                    debugWsOpen = null;
+                    setDebugStatus("连接失败");
+                    String err = rr.status == 0 ? rr.error : rb.status == 0 ? rb.error : (rr.error + " " + rb.error);
+                    appendDebug("连接失败：" + (err == null || err.trim().isEmpty() ? "HTTP " + rr.status + "/" + rb.status : err.trim()));
+                }
+            });
+        }).start();
+    }
+
+    private void pushCurrent() {
+        if (debugType == null) debugType = mode;
+        if (!legadoConnected) {
+            probeLegado(() -> { if (legadoConnected) pushCurrent(); });
+            return;
+        }
+        final String type = debugType;
+        final String base;
+        final JSONObject src;
+        try {
+            base = legadoBase();
+            src = buildSourceFor(type);
+        } catch (Exception e) { appendDebug("推送失败：" + e.getMessage()); return; }
+        String u = sourceUrlFor(type);
+        if (u.isEmpty()) { appendDebug("推送失败：源 URL 为空，请先在「编辑」里填写源 URL"); return; }
+        new Thread(() -> {
+            LegadoClient.HttpResult r = LegadoClient.pushSource(base, type, src, 12000);
+            ui.post(() -> {
+                if (r.ok) {
+                    appendDebug("已写入阅读（" + r.endpoint + "）");
+                    appendDebug("源名称：" + sourceNameFor(type) + " · 源 URL：" + u);
+                } else {
+                    appendDebug("推送失败：" + r.error);
+                }
+            });
+        }).start();
+    }
+
+    private void startDebug() {
+        if (healthRunning) {
+            toast("体检进行中，请等待或点「停止」");
+            appendDebug("体检进行中，未开始调试");
+            return;
+        }
+        stopDebug();
+        if (debugType == null) debugType = mode;
+        final String type = debugType;
+        final int ws = wsPortNum();
+        String hostOnly = host == null ? "" : host.trim();
+        try { hostOnly = new URL(legadoBase()).getHost(); } catch (Exception ignored) {}
+        appendDebug("开始调试" + debugTypeName(type) + " → ws://" + hostOnly + ":" + ws);
+        appendDebug("跳过 HTTP 连接测试，直接用 App 原生连接调试通道…");
+        final String tag = sourceUrlFor(type);
+        if (tag.isEmpty()) {
+            appendDebug("缺少源 URL：调试通道按源地址在 App 里找源，请先在「编辑」里生成源 URL");
+            return;
+        }
+        String key = debugKey == null ? "" : debugKey.trim();
+        if (key.isEmpty() && "rss".equals(type)) key = tag;
+        if (key.isEmpty()) {
+            appendDebug("缺少调试关键词：书源调试请填书名");
+            return;
+        }
+        final String finalKey = key;
+        final String path = LegadoWs.pathsFor(type)[0];
+        setDebugStatus("连接中…");
+        try {
+            debugSession = LegadoWs.start(host, ws, path, finalKey, tag, new LegadoWs.Listener() {
+                @Override public void onLine(String line) {
+                    ui.post(() -> appendDebug(line));
+                }
+                @Override public void onStatus(String status, String error) {
+                    ui.post(() -> {
+                        if ("open".equals(status)) {
+                            setDebugStatus("调试中");
+                            appendDebug("调试通道已连接 " + path);
+                        } else if ("error".equals(status)) {
+                            setDebugStatus("连接失败");
+                            appendDebug("调试失败：" + error);
+                        } else if ("closed".equals(status)) {
+                            setDebugStatus("调试已结束");
+                            appendDebug("调试通道已关闭");
+                        }
+                    });
+                }
+            });
+            updateDebugUi();
+        } catch (Exception e) {
+            debugSession = null;
+            setDebugStatus("连接失败");
+            appendDebug("调试失败：" + e.getMessage());
+        }
+    }
+
+    private void stopDebug() {
+        if (healthRunning) cancelHealth("用户停止");
+        if (debugSession != null) {
+            try { debugSession.stop(); } catch (Exception ignored) {}
+            debugSession = null;
+            setDebugStatus("调试已结束");
+            appendDebug("调试已停止");
+        } else {
+            updateDebugUi();
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 一键全链路体检：字段 / 生成 JSON / 可达性 / 阅读调试日志
+    // ---------------------------------------------------------------------
+
+    private void runHealthCheck() {
+        if (healthRunning) { toast("体检进行中…"); return; }
+        if (debugSession != null) {
+            appendDebug("体检前请先停止正在进行的调试");
+            toast("请先停止调试");
+            return;
+        }
+        if (debugType == null) debugType = mode;
+        final String type = debugType;
+        final int gen = ++healthGen;
+        healthRunning = true;
+        healthStartedAt = System.currentTimeMillis();
+        healthLastLogAt = healthStartedAt;
+        healthChainStartedAt = 0L;
+        healthSession = null;
+        healthParser = null;
+        healthOkCount = healthWarnCount = healthFailCount = 0;
+        updateDebugUi();
+
+        final String sourceUrl = sourceUrlFor(type);
+        final String sourceName = sourceNameFor(type);
+        final Map<String, String> flat = new LinkedHashMap<>("book".equals(type) ? bookRules : rssRules);
+        final String headerRaw = flat.get("header");
+        final String keyword = healthKeyword(type, flat);
+        JSONObject built = null;
+        String buildError = null;
+        try {
+            built = buildSourceFor(type);
+        } catch (Exception e) {
+            buildError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        }
+        final JSONObject builtFinal = built;
+        final String buildErrorFinal = buildError;
+        final String builtName = builtFinal == null ? sourceName
+                : SourceJson.nameOf(builtFinal, "book".equals(type));
+        final String reachUrl = SourceHealth.reachabilityUrl(type, flat, builtFinal, keyword);
+        String baseTmp;
+        try { baseTmp = legadoBase(); } catch (Exception e) { baseTmp = null; }
+        final String base = baseTmp;
+        final boolean legadoConnectedNow = legadoConnected;
+
+        appendDebug("══════ 一键全链路体检 · " + debugTypeName(type) + " ══════");
+        appendDebug("源名称：" + (builtName.isEmpty() ? "(未填写)" : builtName)
+                + " · 源 URL：" + (sourceUrl.isEmpty() ? "(未填写)" : sourceUrl));
+
+        new Thread(() -> {
+            List<SourceHealth.Item> pre = new ArrayList<>();
+            pre.addAll(SourceHealth.checkFields(type, flat));
+            if (buildErrorFinal != null) {
+                pre.add(new SourceHealth.Item(SourceHealth.Level.FAIL,
+                        "生成 JSON：构建失败：" + healthError(buildErrorFinal)));
+            } else {
+                pre.addAll(SourceHealth.checkBuilt(type, builtFinal));
+            }
+            pre.add(checkReachability(reachUrl, headerRaw));
+
+            boolean canChain = false;
+            String skipReason = null;
+            SourceHealth.Item legadoItem = null;
+            String savedName = "";
+            if (!legadoConnectedNow) {
+                legadoItem = new SourceHealth.Item(SourceHealth.Level.WARN,
+                        "链路体检：阅读 App 未连接，跳过（先点「连接测试」后再体检）");
+            } else if (base == null) {
+                legadoItem = new SourceHealth.Item(SourceHealth.Level.WARN,
+                        "链路体检：阅读服务地址无效，跳过");
+            } else {
+                String path = "book".equals(type) ? "/getBookSources" : "/getRssSources";
+                long t0 = System.currentTimeMillis();
+                LegadoClient.HttpResult r = LegadoClient.get(base, path, 15000);
+                long ms = System.currentTimeMillis() - t0;
+                if (!r.ok) {
+                    String err = healthBlank(r.error) ? "HTTP " + r.status : r.error;
+                    legadoItem = new SourceHealth.Item(SourceHealth.Level.WARN,
+                            "链路体检：读取阅读源列表失败（" + ms + "ms）：" + err);
+                } else {
+                    JSONObject saved = SourceHealth.findSourceByUrl(r.body, type, sourceUrl);
+                    if (saved == null) {
+                        legadoItem = new SourceHealth.Item(SourceHealth.Level.WARN,
+                                "链路体检：阅读里没有该源，需先推送当前源到阅读后才能做链路体检（未自动推送）");
+                    } else {
+                        savedName = SourceJson.nameOf(saved, "book".equals(type));
+                        boolean enabledFlag = saved.optBoolean("enabled", true);
+                        if (enabledFlag) {
+                            legadoItem = new SourceHealth.Item(SourceHealth.Level.OK,
+                                    "链路体检：阅读中已存在该源（读取列表 " + ms + "ms）");
+                        } else {
+                            legadoItem = new SourceHealth.Item(SourceHealth.Level.WARN,
+                                    "链路体检：阅读中已存在该源，但当前处于禁用状态（读取列表 " + ms + "ms）");
+                        }
+                        canChain = true;
+                        if (healthBlank(keyword)) {
+                            canChain = false;
+                            skipReason = "书源链路体检需要关键词：请在「关键词」填书名后再体检";
+                        }
+                    }
+                }
+            }
+            final boolean chain = canChain;
+            final String skipReasonF = skipReason;
+            final SourceHealth.Item legadoFinal = legadoItem;
+            final String savedNameF = savedName;
+            final String baseF = base;
+            ui.post(() -> {
+                if (gen != healthGen || !healthRunning) return;
+                for (SourceHealth.Item it : pre) appendHealthItem(it);
+                if (legadoFinal != null) appendHealthItem(legadoFinal);
+                if (chain && !healthBlank(savedNameF) && !savedNameF.equals(builtName)) {
+                    appendHealthItem(new SourceHealth.Item(SourceHealth.Level.WARN,
+                            "注意：阅读中该 URL 的源名是「" + savedNameF + "」，当前编辑为「"
+                                    + builtName + "」；链路体检使用阅读中已保存的版本"));
+                }
+                if (!chain) {
+                    if (!healthBlank(skipReasonF)) {
+                        appendHealthItem(new SourceHealth.Item(SourceHealth.Level.WARN, skipReasonF));
+                    }
+                    finishHealth(gen);
+                    return;
+                }
+                startHealthChain(gen, type, baseF, keyword, sourceUrl);
+            });
+        }, "source-health").start();
+    }
+
+    private SourceHealth.Item checkReachability(String url, String headerRaw) {
+        if (healthBlank(url)) {
+            return new SourceHealth.Item(SourceHealth.Level.FAIL,
+                    "源 URL 可达性：源 URL 为空，无法检查");
+        }
+        long t0 = System.currentTimeMillis();
+        try {
+            FetchResult fr = fetchHtml(url, headerRaw);
+            long ms = System.currentTimeMillis() - t0;
+            String title = SourceHealth.extractTitle(fr.html);
+            String titlePart = title.isEmpty() ? "未取到页面标题" : "标题「" + title + "」";
+            String size = formatBytes(fr.bytes);
+            String finalPart = (fr.finalUrl != null && !fr.finalUrl.equals(url))
+                    ? " · 最终地址 " + fr.finalUrl : "";
+            if (fr.status >= 200 && fr.status < 400) {
+                if (fr.bytes == 0) {
+                    return new SourceHealth.Item(SourceHealth.Level.WARN,
+                            "源 URL 可达：HTTP " + fr.status + " · " + ms + "ms · 0 B · "
+                                    + titlePart + finalPart);
+                }
+                return new SourceHealth.Item(SourceHealth.Level.OK,
+                        "源 URL 可达：HTTP " + fr.status + " · " + ms + "ms · " + size
+                                + " · " + titlePart + finalPart);
+            }
+            return new SourceHealth.Item(SourceHealth.Level.FAIL,
+                    "源 URL 不可达：HTTP " + fr.status + " · " + ms + "ms · " + size
+                            + " · " + titlePart + finalPart);
+        } catch (Exception e) {
+            long ms = System.currentTimeMillis() - t0;
+            return new SourceHealth.Item(SourceHealth.Level.FAIL,
+                    "源 URL 抓取失败（" + ms + "ms）：" + healthError(e));
+        }
+    }
+
+    private String healthKeyword(String type, Map<String, String> flat) {
+        String k = debugKey == null ? "" : debugKey.trim();
+        if (!k.isEmpty()) return k;
+        if ("book".equals(type)) {
+            String ck = flat == null ? null : flat.get("ruleSearch.checkKeyWord");
+            return ck == null ? "" : ck.trim();
+        }
+        return sourceUrlFor(type);
+    }
+
+    private void appendHealthItem(SourceHealth.Item item) {
+        if (item == null) return;
+        String prefix;
+        if (item.level == SourceHealth.Level.OK) {
+            healthOkCount++;
+            prefix = "✅ ";
+        } else if (item.level == SourceHealth.Level.WARN) {
+            healthWarnCount++;
+            prefix = "⚠ ";
+        } else {
+            healthFailCount++;
+            prefix = "❌ ";
+        }
+        appendDebug(prefix + item.text);
+    }
+
+    private void startHealthChain(final int gen, final String type, String base,
+                                  final String keyword, final String tag) {
+        if (gen != healthGen || !healthRunning) return;
+        if (base == null) { finishHealthChain(gen, "阅读服务地址无效"); return; }
+        final int ws = wsPortNum();
+        String hostOnly = host == null ? "" : host.trim();
+        try { hostOnly = new URL(base).getHost(); } catch (Exception ignored) {}
+        final String path = LegadoWs.pathsFor(type)[0];
+        healthParser = new SourceHealth.LogParser(type);
+        healthChainStartedAt = System.currentTimeMillis();
+        healthLastLogAt = healthChainStartedAt;
+        appendDebug("开始链路体检：ws://" + hostOnly + ":" + ws + path
+                + " · 关键词「" + keyword + "」");
+        try {
+            healthSession = LegadoWs.start(host, ws, path, keyword, tag, new LegadoWs.Listener() {
+                @Override public void onLine(String line) {
+                    if (gen != healthGen) return;
+                    SourceHealth.LogParser p = healthParser;
+                    if (p != null) p.accept(line);
+                    healthLastLogAt = System.currentTimeMillis();
+                }
+                @Override public void onStatus(String status, String error) {
+                    if (gen != healthGen) return;
+                    if ("open".equals(status)) {
+                        healthLastLogAt = System.currentTimeMillis();
+                        ui.post(() -> {
+                            if (gen == healthGen && healthRunning) {
+                                appendDebug("调试通道已连接 " + path);
+                            }
+                        });
+                    } else if ("error".equals(status)) {
+                        ui.post(() -> {
+                            if (gen == healthGen && healthRunning) {
+                                finishHealthChain(gen, "调试通道失败："
+                                        + (error == null ? "" : error));
+                            }
+                        });
+                    } else if ("closed".equals(status)) {
+                        ui.post(() -> {
+                            if (gen == healthGen && healthRunning) {
+                                finishHealthChain(gen, "调试通道已关闭");
+                            }
+                        });
+                    }
+                }
+            });
+            scheduleHealthWatchdog();
+            updateDebugUi();
+        } catch (Exception e) {
+            finishHealthChain(gen, "无法启动调试通道：" + healthError(e));
+        }
+    }
+
+    private void scheduleHealthWatchdog() {
+        ui.removeCallbacks(healthWatchdog);
+        ui.postDelayed(healthWatchdog, 1000);
+    }
+
+    private void watchHealth() {
+        if (!healthRunning) return;
+        long now = System.currentTimeMillis();
+        if (now - healthLastLogAt >= HEALTH_IDLE_TIMEOUT_MS) {
+            finishHealthChain(healthGen, "空闲超时（" + (HEALTH_IDLE_TIMEOUT_MS / 1000)
+                    + " 秒无新日志）");
+            return;
+        }
+        if (now - healthStartedAt >= HEALTH_TOTAL_TIMEOUT_MS) {
+            finishHealthChain(healthGen, "总超时（" + (HEALTH_TOTAL_TIMEOUT_MS / 1000)
+                    + " 秒）");
+            return;
+        }
+        ui.postDelayed(healthWatchdog, 1000);
+    }
+
+    private void finishHealthChain(int gen, String endReason) {
+        if (gen != healthGen || !healthRunning) return;
+        SourceHealth.LogParser parser = healthParser;
+        if (parser != null) {
+            List<SourceHealth.Item> items = parser.result(endReason);
+            for (SourceHealth.Item it : items) appendHealthItem(it);
+            SourceHealth.Item last = items.isEmpty() ? null : items.get(items.size() - 1);
+            if (last == null || last.level != SourceHealth.Level.OK) {
+                List<String> keys = parser.keyLogLines();
+                if (!keys.isEmpty()) {
+                    appendDebug("  关键日志摘要（共收到 " + parser.getLogCount() + " 行）：");
+                    for (String k : keys) appendDebug("    " + k);
+                }
+            }
+            long chainMs = healthChainStartedAt > 0
+                    ? System.currentTimeMillis() - healthChainStartedAt : 0;
+            appendDebug("链路体检结束：" + endReason
+                    + (chainMs > 0 ? " · 耗时 " + formatMs(chainMs) : ""));
+        } else {
+            appendDebug("链路体检结束：" + endReason);
+        }
+        finishHealth(gen);
+    }
+
+    private void finishHealth(int gen) {
+        if (gen != healthGen || !healthRunning) return;
+        long ms = System.currentTimeMillis() - healthStartedAt;
+        appendDebug("── 体检结束 · 耗时 " + formatMs(ms)
+                + " · ✅ " + healthOkCount + " / ⚠ " + healthWarnCount
+                + " / ❌ " + healthFailCount + " ──");
+        healthRunning = false;
+        healthGen++;
+        ui.removeCallbacks(healthWatchdog);
+        LegadoWs.Session s = healthSession;
+        healthSession = null;
+        if (s != null) {
+            try { s.stop(); } catch (Exception ignored) {}
+        }
+        healthParser = null;
+        updateDebugUi();
+    }
+
+    private void cancelHealth(String reason) {
+        if (!healthRunning) return;
+        healthGen++;
+        healthRunning = false;
+        ui.removeCallbacks(healthWatchdog);
+        LegadoWs.Session s = healthSession;
+        healthSession = null;
+        if (s != null) {
+            try { s.stop(); } catch (Exception ignored) {}
+        }
+        healthParser = null;
+        appendDebug("⚠ 体检已停止：" + (reason == null ? "" : reason));
+        updateDebugUi();
+    }
+
+    private static boolean healthBlank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    private static String healthError(Throwable e) {
+        if (e == null) return "未知错误";
+        String msg = e.getMessage();
+        if (msg == null || msg.trim().isEmpty()) return e.getClass().getSimpleName();
+        return healthError(msg);
+    }
+
+    private static String healthError(String msg) {
+        if (msg == null) return "未知错误";
+        String s = msg.replace('\r', ' ').replace('\n', ' ').trim();
+        if (s.isEmpty()) return "未知错误";
+        return s.length() > 160 ? s.substring(0, 160) : s;
+    }
+
+    private static String formatBytes(int bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) {
+            return String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0);
+        }
+        return String.format(java.util.Locale.US, "%.2f MB", bytes / 1024.0 / 1024.0);
+    }
+
+    private static String formatMs(long ms) {
+        if (ms < 1000) return ms + "ms";
+        return String.format(java.util.Locale.US, "%.1fs", ms / 1000.0);
+    }
+
+    private LinearLayout buildReadPane() {
+        LinearLayout pane = new LinearLayout(this);
+        pane.setOrientation(LinearLayout.VERTICAL);
+        pane.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        readStatusView = new TextView(this);
+        readStatusView.setTextSize(11);
+        readStatusView.setTextColor(color(R.color.txt));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.setMargins(dp(10), dp(8), dp(10), dp(4));
+        pane.addView(statusBox(readStatusView), slp);
+
+        LinearLayout typeBox = new LinearLayout(this);
+        typeBox.setOrientation(LinearLayout.HORIZONTAL);
+        typeBox.setGravity(Gravity.CENTER_VERTICAL);
+        typeBox.addView(segButton("订阅源", "rss".equals(mgrType), () -> { mgrType = "rss"; mgrSources.clear(); mgrSearch = ""; mgrLoading = false; showDebug(); }));
+        typeBox.addView(segButton("书源", "book".equals(mgrType), () -> { mgrType = "book"; mgrSources.clear(); mgrSearch = ""; mgrLoading = false; showDebug(); }));
+        addDebugRow(pane, "类型", typeBox);
+
+        EditText search = makeSmallEdit(mgrSearch, "按名称 / 地址过滤", 0);
+        search.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1));
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) {
+                mgrSearch = s.toString();
+                if (mgrListBox != null) { mgrListBox.removeAllViews(); renderMgrList(mgrListBox); }
+            }
+        });
+        addDebugRow(pane, "搜索", search);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setPadding(dp(8), dp(6), dp(8), dp(2));
+        readConnectButton = debugButton(legadoConnected ? "刷新列表" : "连接阅读 App", false);
+        readConnectButton.setOnClickListener(v -> readConnect());
+        bar.addView(readConnectButton);
+        Button load = debugButton("读取全部", false);
+        load.setOnClickListener(v -> loadMgrSources());
+        bar.addView(load);
+        pane.addView(bar);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+        scrollLp.setMargins(dp(10), dp(4), dp(10), dp(8));
+        scroll.setLayoutParams(scrollLp);
+        scroll.setBackgroundResource(R.drawable.bg_dblog);
+        LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        listBox.setPadding(dp(2), dp(2), dp(2), dp(2));
+        mgrListBox = listBox;
+        renderMgrList(listBox);
+        scroll.addView(listBox);
+        pane.addView(scroll);
+        return pane;
+    }
+
+    private void readConnect() {
+        if (!legadoConnected) {
+            probeLegado(() -> { if (legadoConnected) loadMgrSources(); });
+        } else {
+            loadMgrSources();
+        }
+    }
+
+    private void renderMgrList(LinearLayout listBox) {
+        if (mgrLoading) {
+            TextView t = new TextView(this);
+            t.setText("读取中…");
+            t.setTextSize(11); t.setTextColor(color(R.color.sub));
+            t.setPadding(dp(10), dp(12), dp(10), dp(12));
+            listBox.addView(t);
+            return;
+        }
+        if (mgrSources.isEmpty()) {
+            TextView t = new TextView(this);
+            if (!legadoConnected) {
+                t.setText("先点「连接阅读 App」探测阅读服务，再点「读取全部」拉取" + debugTypeName(mgrType) + "。");
+            } else {
+                t.setText("点「读取全部」拉取" + debugTypeName(mgrType) + "（已连接）。");
+            }
+            t.setTextSize(11); t.setTextColor(color(R.color.sub));
+            t.setPadding(dp(10), dp(12), dp(10), dp(12));
+            listBox.addView(t);
+            return;
+        }
+        String q = mgrSearch == null ? "" : mgrSearch.trim().toLowerCase();
+        int shown = 0;
+        for (JSONObject o : mgrSources) {
+            boolean book = "book".equals(mgrType);
+            String name = SourceJson.nameOf(o, book);
+            String url = SourceJson.urlOf(o, book);
+            if (q != null && !q.isEmpty() && !(name + " " + url).toLowerCase().contains(q)) continue;
+            shown++;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(8), dp(6), dp(8), dp(6));
+            TextView nm = new TextView(this);
+            String group = o.optString(book ? "bookSourceGroup" : "sourceGroup", "");
+            nm.setText((name.isEmpty() ? "(无名)" : name) + (group.isEmpty() ? "" : "  " + group));
+            nm.setTextSize(12); nm.setTextColor(color(R.color.txt)); nm.setSingleLine(true); nm.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(nm);
+            TextView ur = new TextView(this);
+            ur.setText(url); ur.setTextSize(10); ur.setTypeface(Typeface.MONOSPACE);
+            ur.setTextColor(color(R.color.sub)); ur.setSingleLine(true); ur.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(ur);
+            LinearLayout btns = new LinearLayout(this);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            TextView imp = new TextView(this);
+            imp.setText("导入"); imp.setTextSize(11); imp.setTextColor(color(R.color.accent));
+            imp.setPadding(dp(2), dp(5), dp(12), dp(3));
+            imp.setOnClickListener(v -> importSource(o.toString()));
+            btns.addView(imp);
+            TextView del = new TextView(this);
+            del.setText("删除"); del.setTextSize(11); del.setTextColor(color(R.color.warn));
+            del.setPadding(dp(2), dp(5), dp(12), dp(3));
+            del.setOnClickListener(v -> confirmDelete(o));
+            btns.addView(del);
+            row.addView(btns);
+            row.setOnClickListener(v -> importSource(o.toString()));
+            listBox.addView(row);
+            View line = new View(this);
+            line.setBackgroundColor(color(R.color.line));
+            line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            listBox.addView(line);
+        }
+        if (shown == 0) {
+            TextView t = new TextView(this);
+            t.setText("没有匹配「" + mgrSearch + "」的源");
+            t.setTextSize(11); t.setTextColor(color(R.color.sub));
+            t.setPadding(dp(10), dp(12), dp(10), dp(12));
+            listBox.addView(t);
+        }
+    }
+
+    private void loadMgrSources() {
+        if (!legadoConnected) {
+            probeLegado(() -> { if (legadoConnected) loadMgrSources(); });
+            return;
+        }
+        if (mgrLoading) return;
+        final String type = mgrType;
+        final String base;
+        try { base = legadoBase(); } catch (Exception e) { toast(e.getMessage()); return; }
+        mgrLoading = true;
+        if (mgrListBox != null) { mgrListBox.removeAllViews(); renderMgrList(mgrListBox); }
+        new Thread(() -> {
+            List<JSONObject> list = LegadoClient.listSources(base, type, 12000);
+            ui.post(() -> {
+                mgrLoading = false;
+                mgrSources.clear(); mgrSources.addAll(list);
+                showDebug();
+                toast(list.isEmpty() ? "没有读到源，或连接失败" : "已读取 " + list.size() + " 条");
+            });
+        }).start();
+    }
+
+    private void confirmDelete(final JSONObject o) {
+        new AlertDialog.Builder(this).setTitle("删除阅读里的源？")
+            .setMessage("只会删除阅读 App 里的这一条，不会删除当前编辑内容。")
+            .setPositiveButton("删除", (d, w) -> {
+                final String type = mgrType, base;
+                try { base = legadoBase(); } catch (Exception e) { toast(e.getMessage()); return; }
+                new Thread(() -> {
+                    LegadoClient.HttpResult r = LegadoClient.deleteSource(base, type, o, 12000);
+                    ui.post(() -> {
+                        toast(r.ok ? "已删除" : "删除失败：" + r.error);
+                        if (r.ok) { mgrSources.remove(o); showDebug(); }
+                    });
+                }).start();
+            }).setNegativeButton("取消", null).show();
+    }
+
+    @Override public void onBackPressed() {
+        if (startupFailed) { finish(); return; }
+        if (picking) { cancelPick(); return; }
+        if (!"home".equals(panel)) { showHome(); return; }
+        super.onBackPressed();
+    }
+    @Override protected void onPause() {
+        if (!startupFailed && prefs != null) { saveState(); saveSettings(); }
+        super.onPause();
+    }
+}
