@@ -218,7 +218,6 @@ public class MainActivity extends Activity {
     private JSONObject pickInfo = null;
     private JSONObject kit = defaultKit();
     private String bridgeJs = null;
-    private String bridgeNetJs = null;
     private final Map<String, Map<String, String>> capturedReqHeaders = new ConcurrentHashMap<>();
     private boolean bridgeInjected = false;
     private boolean bridgeLoading = false;
@@ -507,10 +506,6 @@ public class MainActivity extends Activity {
                 tab.loading = true;
                 tab.status = "加载中…";
                 updateTabUrl(tab, url);
-                if (bridgeNetJs == null) bridgeNetJs = readAsset("bridge_net.js");
-                if (bridgeNetJs != null && !bridgeNetJs.isEmpty()) {
-                    try { view.evaluateJavascript(bridgeNetJs, null); } catch (Exception ignored) {}
-                }
                 if (view == webView) {
                     resetBridgeState();
                     webProgress.setVisibility(View.VISIBLE);
@@ -536,7 +531,6 @@ public class MainActivity extends Activity {
                     urlInput.setText(tab.url);
                     setStatus(tab.status);
                     injectBridge();
-                    ensureBridgeModule("net", () -> {});
                     if ("edit".equals(panel)) refreshRulePreviews();
                 }
             }
@@ -1142,7 +1136,7 @@ public class MainActivity extends Activity {
             rulePreviewFields.add(f);
         }
         row.addView(left);
-        if (isPickKind(f.kind, f.key)) {
+        if (isPickKind(f.kind, f.key) && "video".equals(f.kind)) {
             TextView auto = new TextView(this);
             auto.setText("自动");
             auto.setTextSize(11);
@@ -1272,19 +1266,8 @@ public class MainActivity extends Activity {
                     toast("已填入默认请求头");
                 } catch (Exception ignored) {}
             });
-        } else if ("searchUrl".equals(f.kind)) {
-            b.setNeutralButton("检测搜索表单", (d, w) -> detectSearchUrl(f));
         }
         b.show();
-    }
-
-    private void detectSearchUrl(Field f) {
-        if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
-        evalJsModule("search", "(window.__SY && window.__SY.detectSearchUrl) ? window.__SY.detectSearchUrl() : ''", value -> {
-            String s = value;
-            if (s != null && !s.isEmpty()) { rules().put(f.key, s); saveState(); showEdit(); toast("已检测到搜索地址"); }
-            else toast("没检测到搜索表单，请手动填写");
-        });
     }
 
     private Button smallButton(String text) {
@@ -1680,16 +1663,18 @@ public class MainActivity extends Activity {
             val.setSingleLine(true); val.setEllipsize(TextUtils.TruncateAt.END);
             val.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             row.addView(val);
-            TextView auto = new TextView(this);
-            auto.setText("自动");
-            auto.setTextSize(11);
-            auto.setTextColor(enabled ? color(R.color.label) : color(R.color.sub));
-            auto.setPadding(dp(6), dp(3), dp(6), dp(3));
-            auto.setOnClickListener(v -> {
-                if (!enabled) { toast(why); return; }
-                autoPick("kit." + sub, kind, label);
-            });
-            row.addView(auto);
+            if ("video".equals(sub)) {
+                TextView auto = new TextView(this);
+                auto.setText("自动");
+                auto.setTextSize(11);
+                auto.setTextColor(enabled ? color(R.color.label) : color(R.color.sub));
+                auto.setPadding(dp(6), dp(3), dp(6), dp(3));
+                auto.setOnClickListener(v -> {
+                    if (!enabled) { toast(why); return; }
+                    autoPick("kit." + sub, kind, label);
+                });
+                row.addView(auto);
+            }
             TextView end = new TextView(this);
             end.setText(hasSel && enabled ? "✕" : "›");
             end.setTextSize(13); end.setTextColor(hasSel && enabled ? color(R.color.warn) : color(R.color.sub));
@@ -2817,8 +2802,7 @@ public class MainActivity extends Activity {
         ruleView.setEllipsize(TextUtils.TruncateAt.END);
         ruleView.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         ruleRow.addView(ruleView);
-        ruleRow.addView(inspectorButton("荐", this::showAutoCandidatesForCurrent));
-        ruleRow.addView(inspectorButton("接", this::showNetDialog));
+        if ("video".equals(pendingKind)) ruleRow.addView(inspectorButton("荐", this::showAutoCandidatesForCurrent));
         ruleRow.addView(inspectorButton("父", () -> showRelatedDialog("parent")));
         ruleRow.addView(inspectorButton("同", () -> showRelatedDialog("sibling")));
         ruleRow.addView(inspectorButton("子", () -> showRelatedDialog("children")));
@@ -3063,143 +3047,6 @@ public class MainActivity extends Activity {
                 fetchPickInfo();
             }
         });
-    }
-
-    private void showNetDialog() {
-        if (pendingKey == null) { toast("没有当前字段"); return; }
-        evalJsModule("net", "window.__SY && window.__SY.netList ? window.__SY.netList() : '{}'", value -> {
-            try {
-                JSONObject o = new JSONObject(value);
-                JSONArray items = o.optJSONArray("items");
-                if (items == null || items.length() == 0) {
-                    toast("还没有捕获到 JSON 接口：刷新页面或点一次加载更多后再试");
-                    return;
-                }
-                showNetListDialog(items);
-            } catch (Exception e) {
-                toast("读取接口列表失败");
-            }
-        });
-    }
-
-    private void showNetListDialog(final JSONArray items) {
-        ScrollView sv = new ScrollView(this);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(4), dp(4), dp(4), dp(4));
-        final Dialog[] holder = new Dialog[1];
-        for (int i = 0; i < items.length(); i++) {
-            JSONObject it = items.optJSONObject(i);
-            if (it == null) continue;
-            final int id = it.optInt("id", -1);
-            String url = it.optString("url", "");
-            String method = it.optString("method", "GET");
-            int status = it.optInt("status", 0);
-            int size = it.optInt("size", 0);
-            String preview = it.optString("preview", "");
-            StringBuilder sb = new StringBuilder();
-            sb.append("#").append(id).append(" ").append(method).append(" ").append(status)
-                    .append(" · ").append(formatBytes(size));
-            sb.append("\n").append(url);
-            if (!preview.isEmpty()) sb.append("\n").append(preview);
-            TextView row = new TextView(this);
-            row.setText(sb.toString());
-            row.setTextSize(10);
-            row.setTextColor(color(R.color.txt));
-            row.setTypeface(Typeface.MONOSPACE);
-            row.setPadding(dp(8), dp(8), dp(8), dp(8));
-            row.setLineSpacing(0, 1.2f);
-            row.setBackgroundResource(R.drawable.bg_dbgstat);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(4);
-            row.setLayoutParams(lp);
-            row.setOnClickListener(v -> {
-                if (holder[0] != null) holder[0].dismiss();
-                showNetCandidates(id);
-            });
-            box.addView(row);
-        }
-        sv.addView(box);
-        holder[0] = showBottomSheet("接口响应（点选一个 JSON）", sv, 360);
-    }
-
-    private void showNetCandidates(final int id) {
-        if (pendingKey == null) return;
-        final String key = pendingKey;
-        final String kind = pendingKind == null ? "" : pendingKind;
-        evalJsModule("net", "window.__SY && window.__SY.netCandidates ? window.__SY.netCandidates("
-                + id + "," + JSONObject.quote(key) + "," + JSONObject.quote(kind) + ") : '{}'", value -> {
-            try {
-                JSONObject o = new JSONObject(value);
-                if (!o.optBoolean("ok", false)) {
-                    toast(o.optString("error", "无法解析这个接口"));
-                    return;
-                }
-                JSONArray cands = o.optJSONArray("candidates");
-                if (cands == null || cands.length() == 0) {
-                    toast("接口里没有找到匹配当前字段的候选");
-                    return;
-                }
-                showNetCandidatesList(cands);
-            } catch (Exception e) {
-                toast("接口候选解析失败");
-            }
-        });
-    }
-
-    private void showNetCandidatesList(final JSONArray candidates) {
-        ScrollView sv = new ScrollView(this);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(4), dp(4), dp(4), dp(4));
-        final Dialog[] holder = new Dialog[1];
-        for (int i = 0; i < candidates.length(); i++) {
-            JSONObject c = candidates.optJSONObject(i);
-            if (c == null) continue;
-            final String rule = c.optString("rule", "");
-            String reason = c.optString("reason", "");
-            String baseRule = c.optString("baseRule", "");
-            String preview = c.optString("preview", "");
-            int count = c.optInt("count", 0);
-            StringBuilder sb = new StringBuilder();
-            sb.append(i + 1).append(". ").append(rule);
-            if (!reason.isEmpty() || count > 0) {
-                sb.append("\n").append(reason);
-                if (count > 0) sb.append(" · ").append(count).append(" 项");
-            }
-            if (!baseRule.isEmpty()) sb.append("\n列表规则：").append(baseRule);
-            if (!preview.isEmpty()) sb.append("\n").append(preview);
-            TextView row = new TextView(this);
-            row.setText(sb.toString());
-            row.setTextSize(11);
-            row.setTextColor(color(R.color.txt));
-            row.setTypeface(Typeface.MONOSPACE);
-            row.setPadding(dp(8), dp(8), dp(8), dp(8));
-            row.setLineSpacing(0, 1.2f);
-            row.setBackgroundResource(R.drawable.bg_dbgstat);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(4);
-            row.setLayoutParams(lp);
-            row.setOnClickListener(v -> {
-                if (holder[0] != null) holder[0].dismiss();
-                applyNetRule(pendingKey, rule);
-            });
-            box.addView(row);
-        }
-        sv.addView(box);
-        holder[0] = showBottomSheet("接口规则候选（点选应用）", sv, 360);
-    }
-
-    private void applyNetRule(String key, String rule) {
-        if (key == null || key.isEmpty() || rule == null || rule.isEmpty()) return;
-        if (key.startsWith("kit.")) { toast("接口规则暂不支持内容套件字段"); return; }
-        rules().put(key, rule);
-        saveState();
-        clearPick();
-        showEdit();
-        toast("已应用接口规则，可在「调试」里复核");
     }
 
     private Dialog showBottomSheet(String title, View content, int heightDp) {
@@ -3543,18 +3390,7 @@ public class MainActivity extends Activity {
                     toast("保存选择失败");
                     return;
                 }
-                if ("page".equals(sub)) {
-                    evalJsModule("kit", "window.__SY && window.__SY.findPager ? window.__SY.findPager(" + JSONObject.quote(chosenSel[0]) + ") : '{}'", pv -> {
-                        try {
-                            JSONObject p = new JSONObject(pv);
-                            int pages = p.optInt("pages", 0);
-                            if (pages > 1) kit.put("pages", pages); else kit.remove("pages");
-                        } catch (Exception ignored) {}
-                        generateKitRule();
-                    });
-                } else {
-                    generateKitRule();
-                }
+                generateKitRule();
             });
             return;
         }
