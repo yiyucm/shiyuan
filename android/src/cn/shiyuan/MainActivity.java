@@ -3975,31 +3975,52 @@ public class MainActivity extends Activity {
         String u = sourceUrlFor(type);
         if (u.isEmpty()) { appendDebug("推送失败：源 URL 为空，请先在「编辑」里填写源 URL"); return; }
         final String newName = "book".equals(type) ? src.optString("bookSourceName", "") : src.optString("sourceName", "");
+        final List<JSONObject> cachedSources = new ArrayList<>(mgrSources);
+        final String cachedType = mgrType;
         new Thread(() -> {
-            String path = "book".equals(type) ? "/getBookSources" : "/getRssSources";
-            LegadoClient.HttpResult oldRes = LegadoClient.get(base, path, 12000);
-            if (!oldRes.ok) {
-                ui.post(() -> appendDebug("推送已取消：读取旧源做备份失败（" + oldRes.error + "）"));
-                return;
+            JSONObject old = null;
+            boolean oldKnown = false;
+            if (type.equals(cachedType) && !cachedSources.isEmpty()) {
+                for (JSONObject o : cachedSources) {
+                    if (o == null) continue;
+                    String ou = SourceJson.urlOf(o, "book".equals(type));
+                    if (ou != null && ou.trim().equals(u)) { old = o; break; }
+                }
+                oldKnown = true;
             }
-            JSONObject old = SourceHealth.findSourceByUrl(oldRes.body, type, u);
-            long snapId;
-            try {
-                JSONObject snap = SourceBackup.snapshot(type, u,
-                        old == null ? newName : SourceJson.nameOf(old, "book".equals(type)),
-                        "push", old);
-                snap = SourceBackup.add(this, snap);
-                snapId = snap.optLong("id", 0);
-            } catch (Exception e) {
-                ui.post(() -> appendDebug("推送已取消：备份失败 " + e.getMessage()));
-                return;
+            if (!oldKnown) {
+                String path = "book".equals(type) ? "/getBookSources" : "/getRssSources";
+                LegadoClient.HttpResult oldRes = LegadoClient.get(base, path, 8000);
+                if (oldRes.ok) {
+                    old = SourceHealth.findSourceByUrl(oldRes.body, type, u);
+                    oldKnown = true;
+                }
+            }
+            long snapId = 0;
+            boolean backedUp = false;
+            if (oldKnown) {
+                try {
+                    JSONObject snap = SourceBackup.snapshot(type, u,
+                            old == null ? newName : SourceJson.nameOf(old, "book".equals(type)),
+                            "push", old);
+                    snap = SourceBackup.add(this, snap);
+                    snapId = snap.optLong("id", 0);
+                    backedUp = true;
+                } catch (Exception e) {
+                    final String be = e.getMessage();
+                    ui.post(() -> appendDebug("旧源备份失败（继续推送，本次无法回滚）：" + be));
+                }
+            } else {
+                ui.post(() -> appendDebug("读取旧源失败（继续推送，本次无法回滚）"));
             }
             LegadoClient.HttpResult r = LegadoClient.pushSource(base, type, src, 12000);
-            if (!r.ok) SourceBackup.remove(this, snapId);
+            if (!r.ok && backedUp) SourceBackup.remove(this, snapId);
+            final boolean didBackup = backedUp;
             ui.post(() -> {
                 if (r.ok) {
                     appendDebug("已写入阅读（" + r.endpoint + "）");
-                    appendDebug("已备份写入前的旧源，可点「回滚上次」恢复");
+                    if (didBackup) appendDebug("已备份写入前的旧源，可点「回滚上次」恢复");
+                    else appendDebug("本次未备份旧源，无法回滚这次推送");
                     appendDebug("源名称：" + sourceNameFor(type) + " · 源 URL：" + u);
                 } else {
                     appendDebug("推送失败：" + r.error);
