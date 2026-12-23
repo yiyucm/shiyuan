@@ -239,6 +239,7 @@ public class MainActivity extends Activity {
     private ScrollView debugLogScroll = null;
     private String debugStatusText = "未连接";
     private boolean legadoConnected = false;
+    private boolean legadoProbing = false;
     private int debugBookCount = 0, debugRssCount = 0;
     private Boolean debugWsOpen = null;
     private Button debugStartButton = null, debugStopButton = null, readConnectButton = null;
@@ -3776,8 +3777,10 @@ public class MainActivity extends Activity {
     }
 
     private void probeLegado(final Runnable after) {
+        if (legadoProbing) { toast("正在连接阅读 App，请稍候"); return; }
+        legadoProbing = true;
         final String base;
-        try { base = legadoBase(); } catch (Exception e) { appendDebug("连接测试失败：" + e.getMessage()); return; }
+        try { base = legadoBase(); } catch (Exception e) { legadoProbing = false; appendDebug("连接测试失败：" + e.getMessage()); return; }
         setDebugStatus("连接中…");
         final int ws = wsPortNum();
         new Thread(() -> {
@@ -3802,6 +3805,7 @@ public class MainActivity extends Activity {
             final int rssCount = rss, bookCount = book;
             final boolean wsAvailable = wsOpen;
             ui.post(() -> {
+                legadoProbing = false;
                 if (success) {
                     legadoConnected = true;
                     debugRssCount = rssCount;

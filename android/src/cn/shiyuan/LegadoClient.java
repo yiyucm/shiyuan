@@ -387,7 +387,7 @@ public final class LegadoClient {
         return false;
     }
 
-    private static HttpResult request(String base, String path, String jsonBody, int timeoutMs) {
+    private static synchronized HttpResult request(String base, String path, String jsonBody, int timeoutMs) {
         HttpResult r = new HttpResult();
         int timeout = timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
         HttpURLConnection conn = null;
