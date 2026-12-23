@@ -1392,13 +1392,36 @@ public class MainActivity extends Activity {
         return out[0];
     }
 
-    private JSONObject evalKitSelfCheck(final String html, final String base, final String cfg, final String pageSel) {
+    private JSONObject evalKitSelfCheck(final String html, final String base, final String cfg, final String pageSel, final String iframeJson) {
         String js = "window.__SY && window.__SY.selfCheckPage ? window.__SY.selfCheckPage("
                 + JSONObject.quote(html) + "," + JSONObject.quote(base) + ","
-                + JSONObject.quote(cfg) + "," + JSONObject.quote(pageSel) + ") : '{}'";
+                + JSONObject.quote(cfg) + "," + JSONObject.quote(pageSel) + ","
+                + JSONObject.quote(iframeJson == null ? "{}" : iframeJson) + ") : '{}'";
         String value = evalKitJsSync(js);
         if (value == null) return null;
         try { return new JSONObject(value); } catch (Exception e) { return null; }
+    }
+
+    private String collectIframes(String html, String base) {
+        JSONObject map = new JSONObject();
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                    "<iframe[^>]+src=[\"']([^\"']+)[\"']", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html == null ? "" : html);
+            int n = 0;
+            while (m.find() && n < 3) {
+                String raw = m.group(1);
+                String u;
+                try { u = new java.net.URL(new java.net.URL(base), raw).toString(); } catch (Exception e) { u = raw; }
+                if (!u.matches("(?i)^https?://.*")) continue;
+                if (map.has(u)) continue;
+                try {
+                    FetchResult fr = fetchHtml(u);
+                    map.put(u, fr.html == null ? "" : fr.html);
+                    n++;
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
+        return map.toString();
     }
 
     private void selfCheckKit() {
@@ -1427,7 +1450,8 @@ public class MainActivity extends Activity {
                     }
                 }
                 if (html == null || html.trim().isEmpty()) { errors.add("第 " + pg + " 页为空"); break; }
-                JSONObject r = evalKitSelfCheck(html, base, cfg, pageSel);
+                String iframeJson = collectIframes(html, base);
+                JSONObject r = evalKitSelfCheck(html, base, cfg, pageSel, iframeJson);
                 if (r == null || !r.optBoolean("ok", false)) {
                     errors.add("第 " + pg + " 页自检执行失败" + (r != null && !r.optString("error", "").isEmpty() ? "：" + r.optString("error") : ""));
                     break;
