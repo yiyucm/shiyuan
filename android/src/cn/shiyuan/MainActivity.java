@@ -459,9 +459,9 @@ public class MainActivity extends Activity {
                 return handleWebNavigation(view, url);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (picking && view == webView) return true;
                 if (request == null || !request.isForMainFrame()) return false;
                 String url = request.getUrl() == null ? null : request.getUrl().toString();
-                if (picking && view == webView) return true;
                 if (!interact || !allowJump) {
                     if (view == webView) toast("交互模式或网页跳转已关闭");
                     return true;
@@ -556,6 +556,9 @@ public class MainActivity extends Activity {
             }
         };
         tabChrome = new WebChromeClient() {
+            @Override public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                return false;
+            }
             @Override public void onProgressChanged(WebView view, int newProgress) {
                 if (newProgress >= 100 && view == webView) {
                     webProgress.setVisibility(View.GONE);
@@ -598,6 +601,7 @@ public class MainActivity extends Activity {
         ws.setBuiltInZoomControls(false);
         ws.setDisplayZoomControls(false);
         ws.setJavaScriptCanOpenWindowsAutomatically(false);
+        ws.setSupportMultipleWindows(false);
         ws.setMediaPlaybackRequiresUserGesture(true);
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         ws.setUserAgentString(DEFAULT_UA);
