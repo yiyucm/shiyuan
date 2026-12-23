@@ -430,11 +430,12 @@ public class MainActivity extends Activity {
     private JSONObject defaultKit() {
         try {
             JSONObject k = new JSONObject();
-            k.put("types", new JSONArray().put("text").put("image"));
+            k.put("types", new JSONArray().put("image"));
             k.put("pages", 0);
             k.put("episodes", false);
             k.put("textFirstPageOnly", true);
             k.put("httpsImg", true);
+            k.put("hud", true);
             k.put("sel", new JSONObject());
             k.put("attr", new JSONObject());
             k.put("extra", new JSONArray());
@@ -1355,8 +1356,8 @@ public class MainActivity extends Activity {
     private String kitDescription() {
         StringBuilder sb = new StringBuilder();
         if (kitHasType("text")) sb.append("文字 ");
-        if (kitHasType("image")) sb.append("图片 ");
         if (kitHasType("video")) sb.append("视频 ");
+        if (kitHasType("image")) sb.append("图片 ");
         if (sb.length() == 0) sb.append("未选类型 ");
         sb.append("· 选集 ").append(kit.optBoolean("episodes") ? "开" : "关");
         sb.append(" · 分页 ").append(kit.optInt("pages", 0) > 1 ? kit.optInt("pages") : "关");
@@ -1591,7 +1592,7 @@ public class MainActivity extends Activity {
         TextView tl = new TextView(this);
         tl.setText("加载内容"); tl.setTextSize(12); tl.setTextColor(color(R.color.label));
         typeRow.addView(tl);
-        String[][] types = {{"text", "文字"}, {"image", "图片"}, {"video", "视频"}};
+        String[][] types = {{"text", "文字"}, {"video", "视频"}, {"image", "图片"}};
         for (String[] tt : types) {
             final String tk = tt[0];
             TextView chip = new TextView(this);
@@ -1613,8 +1614,8 @@ public class MainActivity extends Activity {
 
         List<String> miss = new ArrayList<>();
         if (kitHasType("text") && kitSel("text").isEmpty() && !kitExtraHas("text")) miss.add("文字");
-        if (kitHasType("image") && kitSel("image").isEmpty() && !kitExtraHas("image")) miss.add("图片");
         if (kitHasType("video") && kitSel("video").isEmpty() && !kitExtraHas("video")) miss.add("视频");
+        if (kitHasType("image") && kitSel("image").isEmpty() && !kitExtraHas("image")) miss.add("图片");
         if (kitHasType("video") && kit.optBoolean("episodes") && kitSel("ep").isEmpty() && kitSel("line").isEmpty()) miss.add("选集");
         if (!miss.isEmpty()) {
             TextView mw = new TextView(this);
@@ -1627,16 +1628,21 @@ public class MainActivity extends Activity {
         }
 
         String[][] picks = {
-            {"text", "文字容器", "先勾「文字」", "必点 · 到网页点选正文容器"},
-            {"image", "图片", "先勾「图片」", "必点 · 到网页点一张图（同类结构自动取全部）"},
+            {"jump", "跳转页", "", "可选 · 点「通往播放页的链接」（详情页 → 播放页）"},
+            {"text", "文字", "先勾「文字」", "必点 · 到网页点选正文容器"},
             {"video", "视频", "先勾「视频」", "可选 · 点 video / iframe 或容器；不点会从页面脚本里找 m3u8"},
             {"ep", "选集", "先勾视频 + 开选集", "可选 · 点任意一集（同样结构取全集）"},
-            {"jump", "跳转页", "", "可选 · 点「通往播放页的链接」（详情页 → 播放页）"},
-            {"line", "选择线路", "", "可选 · 点一条线路的容器（如第一组选集）或其中链接"},
-            {"page", "翻页区", "", "可选 · 点页码那一排（不点 = 不分页）"}
+            {"line", "线路", "", "可选 · 点一条线路的容器（如第一组选集）或其中链接"},
+            {"image", "图片", "先勾「图片」", "必点 · 到网页点一张图（同类结构自动取全部）"},
+            {"page", "翻页", "", "可选 · 点页码那一排（不点 = 不分页）"}
         };
         for (String[] p : picks) {
             final String sub = p[0], label = p[1], why = p[2], hint = p[3];
+            boolean showRow = true;
+            if ("text".equals(sub)) showRow = kitHasType("text");
+            else if ("image".equals(sub)) showRow = kitHasType("image");
+            else if ("video".equals(sub) || "ep".equals(sub) || "line".equals(sub)) showRow = kitHasType("video");
+            if (!showRow) continue;
             boolean enabled0 = true;
             if ("text".equals(sub)) enabled0 = kitHasType("text");
             else if ("image".equals(sub)) enabled0 = kitHasType("image");
@@ -1706,22 +1712,26 @@ public class MainActivity extends Activity {
         boolean video = kitHasType("video");
         boolean text = kitHasType("text");
         boolean both = text && (kitHasType("image") || video);
-        addSettingRow(box, "视频选集", video ? "剧集页有选集时打开" : "先勾「视频」", makeSwitch(kit.optBoolean("episodes"), v -> {
+        if (video) addSettingRow(box, "视频选集", "剧集页有选集时打开", makeSwitch(kit.optBoolean("episodes"), v -> {
             try { kit.put("episodes", v); } catch (Exception ignored) {}
             kitChanged(true);
         }));
-        addSettingRow(box, "文字只取首页", both ? "多类型共存时生效" : "勾了文字 + 图片/视频才需要选", makeSwitch(kit.optBoolean("textFirstPageOnly", true), v -> {
+        if (text) addSettingRow(box, "文字只取首页", both ? "多类型共存时生效" : "勾了文字 + 图片/视频才需要选", makeSwitch(kit.optBoolean("textFirstPageOnly", true), v -> {
             try { kit.put("textFirstPageOnly", v); } catch (Exception ignored) {}
             kitChanged(true);
         }));
-        addSettingRow(box, "图片升 HTTPS", "Android 9+ 默认拦明文图片", makeSwitch(kit.optBoolean("httpsImg", true), v -> {
+        if (kitHasType("image")) addSettingRow(box, "图片升 HTTPS", "Android 9+ 默认拦明文图片", makeSwitch(kit.optBoolean("httpsImg", true), v -> {
             try { kit.put("httpsImg", v); } catch (Exception ignored) {}
+            kitChanged(true);
+        }));
+        if (kitHasType("image")) addSettingRow(box, "功能球", "图片右下角统计/暂停按钮", makeSwitch(kit.optBoolean("hud", true), v -> {
+            try { kit.put("hud", v); } catch (Exception ignored) {}
             kitChanged(true);
         }));
         JSONObject f0 = kit.optJSONObject("follow");
         if (f0 == null) { try { f0 = new JSONObject().put("jump", 1).put("line", 1).put("auto", true); kit.put("follow", f0); } catch (Exception ignored) {} }
         final JSONObject follow = f0;
-        addSettingRow(box, "自动识别播放页", "关掉后按序号手选跳转/线路", makeSwitch(follow.optBoolean("auto", true), v -> {
+        if (video) addSettingRow(box, "自动识别播放页", "关掉后按序号手选跳转/线路", makeSwitch(follow.optBoolean("auto", true), v -> {
             try { follow.put("auto", v); } catch (Exception ignored) {}
             kitChanged(true);
         }));
@@ -1998,6 +2008,9 @@ public class MainActivity extends Activity {
             loadMap(o.optJSONObject("rss"), rssRules);
             loadMap(o.optJSONObject("book"), bookRules);
             if (o.has("kit")) kit = o.getJSONObject("kit");
+            if (kit.optJSONArray("types") == null || kit.optJSONArray("types").length() == 0) {
+                try { kit.put("types", new JSONArray().put("image")); } catch (Exception ignored) {}
+            }
             mode = o.optString("mode", "rss");
             currentUrl = o.optString("url", "");
             group = o.optString("group", "basic");
