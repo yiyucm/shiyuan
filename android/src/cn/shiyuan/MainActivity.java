@@ -1617,7 +1617,6 @@ public class MainActivity extends Activity {
         if (kitHasType("text") && kitSel("text").isEmpty() && !kitExtraHas("text")) miss.add("文字");
         if (kitHasType("video") && kitSel("video").isEmpty() && !kitExtraHas("video")) miss.add("视频");
         if (kitHasType("image") && kitSel("image").isEmpty() && !kitExtraHas("image")) miss.add("图片");
-        if (kitHasType("video") && kit.optBoolean("episodes") && kitSel("ep").isEmpty() && kitSel("line").isEmpty()) miss.add("选集");
         if (!miss.isEmpty()) {
             TextView mw = new TextView(this);
             StringBuilder ms = new StringBuilder();
@@ -1632,7 +1631,7 @@ public class MainActivity extends Activity {
             {"jump", "跳转页", "", "可选 · 点「通往播放页的链接」（详情页 → 播放页）"},
             {"text", "文字", "先勾「文字」", "必点 · 到网页点选正文容器"},
             {"video", "视频", "先勾「视频」", "可选 · 点 video / iframe 或容器；不点会从页面脚本里找 m3u8"},
-            {"ep", "选集", "先勾视频 + 开选集", "可选 · 点任意一集（同样结构取全集）"},
+            {"ep", "选集", "先勾视频", "可选 · 点任意一集（同样结构取全集）"},
             {"line", "线路", "", "可选 · 点一条线路的容器（如第一组选集）或其中链接"},
             {"image", "图片", "先勾「图片」", "必点 · 到网页点一张图（同类结构自动取全部）"},
             {"page", "翻页", "", "可选 · 点页码那一排（不点 = 不分页）"}
@@ -1648,7 +1647,7 @@ public class MainActivity extends Activity {
             if ("text".equals(sub)) enabled0 = kitHasType("text");
             else if ("image".equals(sub)) enabled0 = kitHasType("image");
             else if ("video".equals(sub)) enabled0 = kitHasType("video");
-            else if ("ep".equals(sub)) enabled0 = kitHasType("video") && kit.optBoolean("episodes");
+            else if ("ep".equals(sub)) enabled0 = kitHasType("video");
             final boolean enabled = enabled0;
             String sel = kitSel(sub);
             String at = kitAttr(sub);
@@ -1713,10 +1712,6 @@ public class MainActivity extends Activity {
         boolean video = kitHasType("video");
         boolean text = kitHasType("text");
         boolean both = text && (kitHasType("image") || video);
-        if (video) addSettingRow(box, "视频选集", "剧集页有选集时打开", makeSwitch(kit.optBoolean("episodes"), v -> {
-            try { kit.put("episodes", v); } catch (Exception ignored) {}
-            kitChanged(true);
-        }));
         if (text) addSettingRow(box, "文字只取首页", both ? "多类型共存时生效" : "勾了文字 + 图片/视频才需要选", makeSwitch(kit.optBoolean("textFirstPageOnly", true), v -> {
             try { kit.put("textFirstPageOnly", v); } catch (Exception ignored) {}
             kitChanged(true);
