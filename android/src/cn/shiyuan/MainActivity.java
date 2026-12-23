@@ -3990,15 +3990,128 @@ public class MainActivity extends Activity {
         } catch (Exception e) { appendDebug("推送失败：" + e.getMessage()); return; }
         String u = sourceUrlFor(type);
         if (u.isEmpty()) { appendDebug("推送失败：源 URL 为空，请先在「编辑」里填写源 URL"); return; }
+        final String newName = "book".equals(type) ? src.optString("bookSourceName", "") : src.optString("sourceName", "");
         new Thread(() -> {
+            String path = "book".equals(type) ? "/getBookSources" : "/getRssSources";
+            LegadoClient.HttpResult oldRes = LegadoClient.get(base, path, 12000);
+            if (!oldRes.ok) {
+                ui.post(() -> appendDebug("推送已取消：读取旧源做备份失败（" + oldRes.error + "）"));
+                return;
+            }
+            JSONObject old = SourceHealth.findSourceByUrl(oldRes.body, type, u);
+            long snapId;
+            try {
+                JSONObject snap = SourceBackup.snapshot(type, u,
+                        old == null ? newName : SourceJson.nameOf(old, "book".equals(type)),
+                        "push", old);
+                snap = SourceBackup.add(this, snap);
+                snapId = snap.optLong("id", 0);
+            } catch (Exception e) {
+                ui.post(() -> appendDebug("推送已取消：备份失败 " + e.getMessage()));
+                return;
+            }
             LegadoClient.HttpResult r = LegadoClient.pushSource(base, type, src, 12000);
+            if (!r.ok) SourceBackup.remove(this, snapId);
             ui.post(() -> {
                 if (r.ok) {
                     appendDebug("已写入阅读（" + r.endpoint + "）");
+                    appendDebug("已备份写入前的旧源，可点「回滚上次」恢复");
                     appendDebug("源名称：" + sourceNameFor(type) + " · 源 URL：" + u);
                 } else {
                     appendDebug("推送失败：" + r.error);
                 }
+            });
+        }).start();
+    }
+
+    private void rollbackLatest() {
+        JSONObject snap = SourceBackup.latest(this);
+        if (snap == null) { toast("还没有备份，先推送或删除一次源"); return; }
+        confirmRollback(snap);
+    }
+
+    private void showBackupDialog() {
+        final List<JSONObject> list = SourceBackup.list(this);
+        if (list.isEmpty()) { toast("还没有备份"); return; }
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            JSONObject o = list.get(i);
+            boolean book = "book".equals(o.optString("type", "rss"));
+            String name = o.optString("name", "");
+            String url = o.optString("url", "");
+            String act = "delete".equals(o.optString("action", "")) ? "删除前" : "推送前";
+            labels[i] = android.text.format.DateFormat.format("MM-dd HH:mm",
+                    o.optLong("time", System.currentTimeMillis()))
+                    + " · " + (book ? "书源" : "订阅源") + " · " + act + " · "
+                    + (name.isEmpty() ? url : name)
+                    + (o.optBoolean("existed", false) ? "" : "（新建）");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("回滚备份（最近 " + list.size() + " 条）")
+                .setItems(labels, (d, which) -> confirmRollback(list.get(which)))
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void confirmRollback(final JSONObject snap) {
+        boolean book = "book".equals(snap.optString("type", "rss"));
+        boolean existed = snap.optBoolean("existed", false);
+        String name = snap.optString("name", "");
+        String url = snap.optString("url", "");
+        String act = "delete".equals(snap.optString("action", "")) ? "删除" : "推送";
+        String effect = existed ? "恢复写入前的旧源" : "撤销这次新建（删除当前源）";
+        String msg = "将回滚到这次" + act + "之前：\n" + (book ? "书源" : "订阅源")
+                + " · " + (name.isEmpty() ? "(无名)" : name) + "\n" + url + "\n" + effect;
+        new AlertDialog.Builder(this).setTitle("回滚上次操作？")
+                .setMessage(msg)
+                .setPositiveButton("回滚", (d, w) -> doRollback(snap))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void doRollback(final JSONObject snap) {
+        if (!legadoConnected) {
+            probeLegado(() -> { if (legadoConnected) doRollback(snap); });
+            return;
+        }
+        final String type = snap.optString("type", "rss");
+        final String url = snap.optString("url", "");
+        final boolean existed = snap.optBoolean("existed", false);
+        final JSONObject old = snap.optJSONObject("source");
+        final long id = snap.optLong("id", 0);
+        final String base;
+        try { base = legadoBase(); } catch (Exception e) { toast(e.getMessage()); return; }
+        new Thread(() -> {
+            boolean ok = false;
+            String msg;
+            if (existed && old != null) {
+                LegadoClient.HttpResult r = LegadoClient.pushSource(base, type, old, 12000);
+                ok = r.ok;
+                msg = r.ok ? "回滚成功：已恢复旧源" : "回滚失败：" + r.error;
+            } else {
+                String path = "book".equals(type) ? "/getBookSources" : "/getRssSources";
+                LegadoClient.HttpResult g = LegadoClient.get(base, path, 12000);
+                if (!g.ok) {
+                    msg = "回滚失败：读取当前源失败（" + g.error + "）";
+                } else {
+                    JSONObject cur = SourceHealth.findSourceByUrl(g.body, type, url);
+                    if (cur == null) {
+                        ok = true;
+                        msg = "回滚成功：当前源已不存在";
+                    } else {
+                        LegadoClient.HttpResult r = LegadoClient.deleteSource(base, type, cur, 12000);
+                        ok = r.ok;
+                        msg = r.ok ? "回滚成功：已撤销新建源" : "回滚失败：" + r.error;
+                    }
+                }
+            }
+            if (ok && id != 0) SourceBackup.remove(this, id);
+            final boolean done = ok;
+            final String finalMsg = msg;
+            ui.post(() -> {
+                toast(finalMsg);
+                appendDebug(finalMsg);
+                if (done) loadMgrSources();
             });
         }).start();
     }
@@ -4461,6 +4574,13 @@ public class MainActivity extends Activity {
         Button load = debugButton("读取全部", false);
         load.setOnClickListener(v -> loadMgrSources());
         bar.addView(load);
+        Button rollback = debugButton("回滚上次", false);
+        rollback.setOnClickListener(v -> rollbackLatest());
+        rollback.setOnLongClickListener(v -> { showBackupDialog(); return true; });
+        bar.addView(rollback);
+        Button backups = debugButton("备份记录", false);
+        backups.setOnClickListener(v -> showBackupDialog());
+        bar.addView(backups);
         pane.addView(bar);
 
         ScrollView scroll = new ScrollView(this);
@@ -4585,10 +4705,28 @@ public class MainActivity extends Activity {
                 final String type = mgrType, base;
                 try { base = legadoBase(); } catch (Exception e) { toast(e.getMessage()); return; }
                 new Thread(() -> {
+                    long snapId;
+                    try {
+                        boolean book = "book".equals(type);
+                        JSONObject snap = SourceBackup.snapshot(type, SourceJson.urlOf(o, book),
+                                SourceJson.nameOf(o, book), "delete", o);
+                        snap = SourceBackup.add(this, snap);
+                        snapId = snap.optLong("id", 0);
+                    } catch (Exception e) {
+                        ui.post(() -> toast("删除已取消：备份失败 " + e.getMessage()));
+                        return;
+                    }
                     LegadoClient.HttpResult r = LegadoClient.deleteSource(base, type, o, 12000);
+                    if (!r.ok) SourceBackup.remove(this, snapId);
                     ui.post(() -> {
-                        toast(r.ok ? "已删除" : "删除失败：" + r.error);
-                        if (r.ok) { mgrSources.remove(o); showDebug(); }
+                        if (r.ok) {
+                            toast("已删除，可点「回滚上次」恢复");
+                            appendDebug("已删除并备份：" + SourceJson.nameOf(o, "book".equals(type)));
+                            mgrSources.remove(o);
+                            showDebug();
+                        } else {
+                            toast("删除失败：" + r.error);
+                        }
                     });
                 }).start();
             }).setNegativeButton("取消", null).show();
