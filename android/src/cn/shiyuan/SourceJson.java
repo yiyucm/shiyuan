@@ -191,6 +191,22 @@ public final class SourceJson {
     }
 
     /**
+     * 把单个源对象序列化为 JSON 对象字符串（不带最外层数组括号）。
+     */
+    public static String toJson(JSONObject source) {
+        if (source == null) {
+            throw new IllegalArgumentException("source == null");
+        }
+        StringBuilder out = new StringBuilder();
+        try {
+            writeValue(out, source, 0);
+        } catch (JSONException e) {
+            throw new IllegalStateException("无法序列化源 JSON", e);
+        }
+        return out.toString();
+    }
+
+    /**
      * 把单个源对象导出为 JSON 数组字符串（缩进 2 空格），可直接粘贴进 Legado。
      */
     public static String toExport(JSONObject source) {

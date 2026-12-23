@@ -79,6 +79,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private static final String DEFAULT_UA = "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
@@ -1373,6 +1375,111 @@ public class MainActivity extends Activity {
         if (auto) generateKitRule();
         else { scrollKit = true; showEdit(); }
     }
+    private String evalKitJsSync(final String js) {
+        final String[] out = new String[]{null};
+        final CountDownLatch latch = new CountDownLatch(1);
+        ui.post(() -> evalJsModule("kit", js, value -> { out[0] = value; latch.countDown(); }));
+        try {
+            if (!latch.await(25, TimeUnit.SECONDS)) return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+        return out[0];
+    }
+
+    private JSONObject evalKitSelfCheck(final String html, final String base, final String cfg, final String pageSel) {
+        String js = "window.__SY && window.__SY.selfCheckPage ? window.__SY.selfCheckPage("
+                + JSONObject.quote(html) + "," + JSONObject.quote(base) + ","
+                + JSONObject.quote(cfg) + "," + JSONObject.quote(pageSel) + ") : '{}'";
+        String value = evalKitJsSync(js);
+        if (value == null) return null;
+        try { return new JSONObject(value); } catch (Exception e) { return null; }
+    }
+
+    private void selfCheckKit() {
+        if (currentUrl == null || currentUrl.trim().isEmpty()) { toast("请先打开网页"); return; }
+        final String cfg = kit.toString();
+        final String pageSel = kitSel("page");
+        final String startUrl = currentUrl;
+        toast("正在测试 3 页…");
+        new Thread(() -> {
+            List<JSONObject> results = new ArrayList<>();
+            List<String> errors = new ArrayList<>();
+            String curUrl = startUrl;
+            for (int pg = 1; pg <= 3; pg++) {
+                String html, base;
+                if (pg == 1) {
+                    html = evalKitJsSync("document.documentElement.outerHTML");
+                    base = startUrl;
+                } else {
+                    if (curUrl == null || curUrl.isEmpty()) break;
+                    try {
+                        FetchResult fr = fetchHtml(curUrl);
+                        html = fr.html; base = fr.finalUrl;
+                    } catch (Exception e) {
+                        errors.add("第 " + pg + " 页抓取失败：" + (e.getMessage() == null ? "网络错误" : e.getMessage()));
+                        break;
+                    }
+                }
+                if (html == null || html.trim().isEmpty()) { errors.add("第 " + pg + " 页为空"); break; }
+                JSONObject r = evalKitSelfCheck(html, base, cfg, pageSel);
+                if (r == null || !r.optBoolean("ok", false)) {
+                    errors.add("第 " + pg + " 页自检执行失败" + (r != null && !r.optString("error", "").isEmpty() ? "：" + r.optString("error") : ""));
+                    break;
+                }
+                try { r.put("page", pg); r.put("url", base); } catch (Exception ignored) {}
+                results.add(r);
+                String next = r.optString("next", "");
+                if (next.isEmpty() || next.equals(curUrl)) break;
+                curUrl = next;
+            }
+            ui.post(() -> showSelfCheckDialog(results, errors));
+        }).start();
+    }
+
+    private void showSelfCheckDialog(List<JSONObject> results, List<String> errors) {
+        StringBuilder sb = new StringBuilder();
+        boolean image = kitHasType("image"), text = kitHasType("text"), video = kitHasType("video");
+        int total = 0;
+        if (results.isEmpty()) sb.append("没有拿到页面结果。\n");
+        for (int i = 0; i < results.size(); i++) {
+            JSONObject r = results.get(i);
+            int pg = r.optInt("page", i + 1);
+            sb.append("第 ").append(pg).append(" 页：");
+            List<String> parts = new ArrayList<>();
+            if (image) parts.add("图片 " + r.optInt("images"));
+            if (text) parts.add("文字 " + r.optInt("textLen") + " 字");
+            if (video) {
+                String vp = "视频 " + r.optInt("videos");
+                if (r.optInt("episodes") > 0) vp += " · 选集 " + r.optInt("episodes");
+                parts.add(vp);
+            }
+            String tag = r.optString("tag", "");
+            if (!tag.isEmpty()) parts.add("标题 " + tag);
+            sb.append(TextUtils.join(" · ", parts));
+            if (image && r.optInt("images") == 0) sb.append("  ⚠ 图片 0");
+            if (text && r.optInt("textLen") == 0) sb.append("  ⚠ 文字 0");
+            if (video && r.optInt("videos") == 0) sb.append("  ⚠ 视频 0");
+            sb.append("\n");
+            if (i == 0) {
+                total = r.optInt("total", 0);
+                sb.append("  总页数：").append(total > 0 ? String.valueOf(total) : "未识别");
+                String next = r.optString("next", "");
+                if (!next.isEmpty()) sb.append(" · 下一页：").append(next);
+                sb.append("\n");
+            }
+            if (text && r.optInt("textLen") > 0) {
+                String sample = r.optString("textSample", "");
+                if (!sample.isEmpty()) sb.append("  文字样例：").append(sample).append("\n");
+            }
+        }
+        for (String e : errors) sb.append(e).append("\n");
+        if (results.size() < 2 && !kitSel("page").isEmpty()) sb.append("提示：只测到 1 页，可能下一页未识别或已到末页。\n");
+        new AlertDialog.Builder(this).setTitle("多页自检（最多 3 页）").setMessage(sb.toString().trim())
+                .setPositiveButton("关闭", null).show();
+    }
+
     private void generateKitRule() {
         try {
             final String cfg = kit.toString();
@@ -1732,6 +1839,16 @@ public class MainActivity extends Activity {
             kitChanged(true);
         }));
 
+        Button test3 = new Button(this);
+        test3.setText("测试 3 页");
+        test3.setTextSize(13); test3.setTextColor(color(R.color.white)); test3.setAllCaps(false);
+        test3.setBackgroundResource(R.drawable.bg_panel_button);
+        LinearLayout.LayoutParams t3lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        t3lp.topMargin = dp(8);
+        test3.setLayoutParams(t3lp);
+        test3.setOnClickListener(v -> selfCheckKit());
+        box.addView(test3);
+
         Button gen = new Button(this);
         gen.setText(isKitRule() ? "重新生成内容规则" : "生成内容规则");
         gen.setTextSize(13); gen.setTextColor(color(R.color.white)); gen.setAllCaps(false);
@@ -1906,6 +2023,11 @@ public class MainActivity extends Activity {
     private String buildJsonString() throws Exception {
         JSONObject src = "rss".equals(mode) ? SourceJson.buildRss(rules(), enabled, singleUrl, cookieJar, enableJs, loadBase)
                 : SourceJson.buildBook(rules(), enabled, cookieJar);
+        return SourceJson.toJson(src);
+    }
+    private String buildExportJsonString() throws Exception {
+        JSONObject src = "rss".equals(mode) ? SourceJson.buildRss(rules(), enabled, singleUrl, cookieJar, enableJs, loadBase)
+                : SourceJson.buildBook(rules(), enabled, cookieJar);
         return SourceJson.toExport(src);
     }
     private void copyJson() { try { copyText(buildJsonString()); toast("已复制"); } catch (Exception e) { toast("生成失败：" + e.getMessage()); } }
@@ -1915,7 +2037,7 @@ public class MainActivity extends Activity {
     }
     private void exportJson() {
         String json;
-        try { json = buildJsonString(); } catch (Exception e) { toast("生成失败：" + e.getMessage()); return; }
+        try { json = buildExportJsonString(); } catch (Exception e) { toast("生成失败：" + e.getMessage()); return; }
         String name = (rules().get("rss".equals(mode) ? "sourceName" : "bookSourceName"));
         if (name == null || name.trim().isEmpty()) name = "拾源";
         name = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
@@ -3726,8 +3848,11 @@ public class MainActivity extends Activity {
         sb.append(" · ");
         String st = debugStatusText.isEmpty() ? "未连接" : debugStatusText;
         appendVal(sb, st, ("已连接".equals(st) || "调试中".equals(st)) ? color(R.color.ok) : color(R.color.warn));
-        sb.append("\nApp 内书源 "); appendVal(sb, String.valueOf(debugBookCount), orange);
-        sb.append(" 条 · 订阅源 "); appendVal(sb, String.valueOf(debugRssCount), orange); sb.append(" 条");
+        sb.append("\nApp 内书源 ");
+        if (debugBookCount < 0) appendVal(sb, "未读取", orange); else appendVal(sb, String.valueOf(debugBookCount), orange);
+        sb.append(" · 订阅源 ");
+        if (debugRssCount < 0) appendVal(sb, "未读取", orange); else appendVal(sb, String.valueOf(debugRssCount), orange);
+        sb.append(" 条");
         return sb;
     }
 
@@ -3780,15 +3905,25 @@ public class MainActivity extends Activity {
         final int ws = wsPortNum();
         new Thread(() -> {
             long t0 = System.currentTimeMillis();
-            LegadoClient.HttpResult rr = LegadoClient.get(base, "/getRssSources", 10000);
-            LegadoClient.HttpResult rb = LegadoClient.get(base, "/getBookSources", 15000);
-            boolean ok = rr.ok || rb.ok;
-            int rss = rr.ok ? countSources(rr.body) : 0;
-            int book = rb.ok ? countSources(rb.body) : 0;
-            boolean wsOpen = false;
-            if (ok) {
+            boolean portOpen = false, wsOpen = false;
+            String err = "";
+            String hostOnly = "";
+            int httpPort = LegadoClient.DEFAULT_PORT;
+            try {
+                URL u = new URL(base);
+                hostOnly = u.getHost();
+                if (u.getPort() > 0) httpPort = u.getPort();
+            } catch (Exception e) { err = "地址无效"; }
+            if (!hostOnly.isEmpty()) {
                 try {
-                    String hostOnly = new URL(base).getHost();
+                    Socket socket = new Socket();
+                    socket.connect(new InetSocketAddress(hostOnly, httpPort), 1500);
+                    portOpen = true;
+                    socket.close();
+                } catch (Exception e) {
+                    err = "端口 " + httpPort + " 连接失败：" + (e.getMessage() == null ? "无法连接" : e.getMessage());
+                }
+                try {
                     Socket socket = new Socket();
                     socket.connect(new InetSocketAddress(hostOnly, ws), 600);
                     wsOpen = true;
@@ -3796,18 +3931,20 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {}
             }
             long ms = System.currentTimeMillis() - t0;
-            final boolean success = ok;
-            final int rssCount = rss, bookCount = book;
+            final boolean success = portOpen;
             final boolean wsAvailable = wsOpen;
+            final String failErr = err;
+            final String hostFinal = hostOnly;
+            final int portFinal = httpPort;
             ui.post(() -> {
                 legadoProbing = false;
                 if (success) {
                     legadoConnected = true;
-                    debugRssCount = rssCount;
-                    debugBookCount = bookCount;
+                    debugRssCount = -1;
+                    debugBookCount = -1;
                     debugWsOpen = wsAvailable;
                     setDebugStatus("已连接");
-                    appendDebug("已连接 " + base + "｜书源 " + bookCount + " 条 · 订阅源 " + rssCount + " 条（" + ms + "ms）");
+                    appendDebug("已连接 " + base + "（仅测试端口，未读取源数据，" + ms + "ms）");
                     appendDebug("调试口 " + ws + "：" + (wsAvailable ? "有服务在监听" : "没有服务在监听（WebSocket 调试通道连不上）"));
                     if (after != null) after.run();
                 } else {
@@ -3816,8 +3953,7 @@ public class MainActivity extends Activity {
                     debugBookCount = 0;
                     debugWsOpen = null;
                     setDebugStatus("连接失败");
-                    String err = rr.status == 0 ? rr.error : rb.status == 0 ? rb.error : (rr.error + " " + rb.error);
-                    appendDebug("连接失败：" + (err == null || err.trim().isEmpty() ? "HTTP " + rr.status + "/" + rb.status : err.trim()));
+                    appendDebug("连接失败：" + (failErr == null || failErr.trim().isEmpty() ? "无法连接 " + hostFinal + ":" + portFinal : failErr));
                 }
             });
         }).start();
@@ -4448,7 +4584,7 @@ public class MainActivity extends Activity {
 
     private void readConnect() {
         if (!legadoConnected) {
-            probeLegado(() -> { if (legadoConnected) loadMgrSources(); });
+            probeLegado(null);
         } else {
             loadMgrSources();
         }
@@ -4540,6 +4676,8 @@ public class MainActivity extends Activity {
             ui.post(() -> {
                 mgrLoading = false;
                 mgrSources.clear(); mgrSources.addAll(list);
+                if ("book".equals(type)) debugBookCount = list.size();
+                else debugRssCount = list.size();
                 showDebug();
                 toast(list.isEmpty() ? "没有读到源，或连接失败" : "已读取 " + list.size() + " 条");
             });
