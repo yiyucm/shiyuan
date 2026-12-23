@@ -1140,7 +1140,7 @@ public class MainActivity extends Activity {
             rulePreviewFields.add(f);
         }
         row.addView(left);
-        if (isPickKind(f.kind, f.key) && "video".equals(f.kind)) {
+        if (isPickKind(f.kind, f.key)) {
             TextView auto = new TextView(this);
             auto.setText("自动");
             auto.setTextSize(11);
@@ -1776,7 +1776,7 @@ public class MainActivity extends Activity {
             val.setSingleLine(true); val.setEllipsize(TextUtils.TruncateAt.END);
             val.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             row.addView(val);
-            if ("video".equals(sub)) {
+            if (enabled) {
                 TextView auto = new TextView(this);
                 auto.setText("自动");
                 auto.setTextSize(11);
