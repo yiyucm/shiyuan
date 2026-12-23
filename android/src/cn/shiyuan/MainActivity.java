@@ -194,7 +194,11 @@ public class MainActivity extends Activity {
     private String group = "basic";
     private boolean enabled = true, singleUrl = false, cookieJar = true, enableJs = false, loadBase = true;
     private String previewMode = "snap", fetchMode = "static";
-    private boolean interact = true, allowJump = true, inspectOn = true;
+    private boolean interact = true, allowJump = true, inspectOn = true, safePick = true;
+    private boolean pendingAdPick = false;
+    private final List<String> capturedMedia = java.util.Collections.synchronizedList(new ArrayList<>());
+    private volatile boolean captureMedia = false;
+    private boolean mediaCaptureDialogShown = false;
     private String host = "127.0.0.1", port = "1122", wsPort = "";
     private float splitRatio = 0.5f;
     private String currentUrl = "", baseUrl = "", charset = "utf-8", pageTitle = "";
@@ -273,6 +277,7 @@ public class MainActivity extends Activity {
         public void onPick(String json) {
             runOnUiThread(() -> {
                 if (pendingKey == null) return;
+                if (pendingAdPick) { fetchAdPickInfo(); return; }
                 fetchPickInfo();
             });
         }
@@ -442,6 +447,10 @@ public class MainActivity extends Activity {
             k.put("sel", new JSONObject());
             k.put("attr", new JSONObject());
             k.put("extra", new JSONArray());
+            k.put("adSel", "");
+            k.put("adImg", "");
+            k.put("adText", "");
+            k.put("videoUrl", "");
             k.put("follow", new JSONObject().put("jump", 1).put("line", 1).put("auto", true));
             return k;
         } catch (Exception e) { return new JSONObject(); }
@@ -474,6 +483,9 @@ public class MainActivity extends Activity {
                 try {
                     if (request != null && request.getUrl() != null) {
                         String u = request.getUrl().toString();
+                        if (captureMedia && isMediaUrl(u) && !capturedMedia.contains(u)) {
+                            capturedMedia.add(u);
+                        }
                         String host = hostOf(u).toLowerCase(Locale.US);
                         Map<String, String> hs = request.getRequestHeaders();
                         if (!host.isEmpty() && hs != null && !hs.isEmpty()) {
@@ -1596,6 +1608,142 @@ public class MainActivity extends Activity {
         String kind = "text".equals(type) ? "content" : "image".equals(type) ? "image" : "video";
         beginPick("kit." + type, kind, label, idx);
     }
+    private void addVideoCaptureSection(LinearLayout box) {
+        if (!kitHasType("video")) return;
+        TextView cap = new TextView(this);
+        cap.setText("真实视频地址（可选）");
+        cap.setTextSize(12); cap.setTextColor(color(R.color.label));
+        cap.setPadding(0, dp(12), 0, dp(2));
+        box.addView(cap);
+        String url = kit.optString("videoUrl", "").trim();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+        TextView val = new TextView(this);
+        val.setText(url.isEmpty() ? "未设置 · 适合 JS 合成/抓包才有的地址；只对当前视频有效" : url);
+        val.setTextSize(11); val.setTypeface(Typeface.MONOSPACE);
+        val.setTextColor(url.isEmpty() ? 0xFF6D6D6D : color(R.color.txt));
+        val.setSingleLine(true); val.setEllipsize(TextUtils.TruncateAt.END);
+        val.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(val);
+        TextView grab = new TextView(this);
+        grab.setText(url.isEmpty() ? "抓真实地址" : "重抓");
+        grab.setTextSize(11); grab.setTextColor(color(R.color.white));
+        grab.setPadding(dp(8), dp(5), dp(8), dp(5));
+        grab.setBackgroundResource(R.drawable.bg_panel_button_primary);
+        grab.setOnClickListener(v -> startVideoCapture());
+        row.addView(grab);
+        if (!url.isEmpty()) {
+            TextView clr = new TextView(this);
+            clr.setText("✕");
+            clr.setTextSize(12); clr.setTextColor(color(R.color.warn));
+            clr.setPadding(dp(8), dp(5), dp(4), dp(5));
+            clr.setOnClickListener(v -> {
+                try { kit.put("videoUrl", ""); } catch (Exception ignored) {}
+                kitChanged(true);
+            });
+            row.addView(clr);
+        }
+        box.addView(row);
+        TextView tip = new TextView(this);
+        tip.setText("点「抓真实地址」后播放视频几秒；抓到 .m3u8/.mp4 会弹出列表，点一个设为规则里的固定视频地址。");
+        tip.setTextSize(10); tip.setTextColor(color(R.color.sub));
+        tip.setPadding(0, 0, 0, dp(4));
+        box.addView(tip);
+    }
+
+    private void startVideoCapture() {
+        capturedMedia.clear();
+        captureMedia = true;
+        mediaCaptureDialogShown = false;
+        toast("开始监听视频请求，请播放视频几秒…");
+        ui.postDelayed(() -> { if (captureMedia) showCapturedMediaDialog(); }, 5000);
+    }
+
+    private boolean isMediaUrl(String u) {
+        if (u == null) return false;
+        String l = u.toLowerCase(Locale.US);
+        return l.matches(".*\\.(m3u8|mp4|m4v|webm|flv)(?:[?#].*)?$") || l.contains(".m3u8");
+    }
+
+    private void showCapturedMediaDialog() {
+        captureMedia = false;
+        mediaCaptureDialogShown = true;
+        List<String> list = new ArrayList<>(capturedMedia);
+        if (list.isEmpty()) { toast("没抓到视频请求；请确认视频已开始播放，再点一次"); return; }
+        final String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) labels[i] = list.get(i);
+        new AlertDialog.Builder(this)
+                .setTitle("抓到的视频地址（点一个设为真实地址）")
+                .setItems(labels, (d, w) -> {
+                    try { kit.put("videoUrl", list.get(w)); } catch (Exception ignored) {}
+                    toast("已设为固定视频地址（只对当前视频有效）");
+                    kitChanged(true);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void addAdCleanSection(LinearLayout box) {
+        TextView cap = new TextView(this);
+        cap.setText("广告清理（可选）");
+        cap.setTextSize(12); cap.setTextColor(color(R.color.label));
+        cap.setPadding(0, dp(12), 0, dp(2));
+        box.addView(cap);
+        LinearLayout pickRow = new LinearLayout(this);
+        pickRow.setOrientation(LinearLayout.HORIZONTAL);
+        pickRow.setGravity(Gravity.CENTER_VERTICAL);
+        pickRow.setPadding(0, dp(2), 0, dp(2));
+        TextView pickTip = new TextView(this);
+        pickTip.setText("点选广告元素，自动加入删除选择器");
+        pickTip.setTextSize(11); pickTip.setTextColor(color(R.color.sub));
+        pickTip.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        pickRow.addView(pickTip);
+        TextView pickBtn = new TextView(this);
+        pickBtn.setText("点选广告");
+        pickBtn.setTextSize(11); pickBtn.setTextColor(color(R.color.white));
+        pickBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+        pickBtn.setBackgroundResource(R.drawable.bg_panel_button_primary);
+        pickBtn.setOnClickListener(v -> beginAdPick());
+        pickRow.addView(pickBtn);
+        box.addView(pickRow);
+        addKitTextField(box, "删除元素选择器", "每行一个，如 #ad / .banner / iframe[src*=ad]", "adSel", 3);
+        addKitTextField(box, "广告图片关键词/域名", "逗号或换行分隔，如 ad / banner / sponsor", "adImg", 2);
+        addKitTextField(box, "广告文字关键词", "逗号或换行分隔，如 广告 / 推广 / 下载APP", "adText", 2);
+        TextView tip = new TextView(this);
+        tip.setText("改完点下方「生成内容规则」生效；选择器会从提取前移除，图片/文字关键词会跳过对应内容。");
+        tip.setTextSize(10); tip.setTextColor(color(R.color.sub));
+        tip.setPadding(0, dp(2), 0, dp(4));
+        box.addView(tip);
+    }
+
+    private void addKitTextField(LinearLayout parent, String label, String hint, String key, int maxLines) {
+        TextView lab = new TextView(this);
+        lab.setText(label + " · " + hint);
+        lab.setTextSize(10); lab.setTextColor(color(R.color.sub));
+        lab.setPadding(0, dp(6), 0, dp(2));
+        parent.addView(lab);
+        EditText et = new EditText(this);
+        et.setText(kit.optString(key, ""));
+        et.setTextSize(12); et.setTextColor(color(R.color.txt));
+        et.setHint(hint);
+        et.setSingleLine(false);
+        et.setMaxLines(maxLines);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        et.setBackgroundResource(R.drawable.bg_input);
+        et.setPadding(dp(8), dp(6), dp(8), dp(6));
+        et.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) {
+                try { kit.put(key, s.toString()); } catch (Exception ignored) {}
+                saveState();
+            }
+        });
+        parent.addView(et);
+    }
+
     private void addKitExtrasSection(LinearLayout box) {
         JSONArray extras = kitExtras();
         LinearLayout head = new LinearLayout(this);
@@ -1750,7 +1898,7 @@ public class MainActivity extends Activity {
 
         List<String> miss = new ArrayList<>();
         if (kitHasType("text") && kitSel("text").isEmpty() && !kitExtraHas("text")) miss.add("文字");
-        if (kitHasType("video") && kitSel("video").isEmpty() && !kitExtraHas("video")) miss.add("视频");
+        if (kitHasType("video") && kitSel("video").isEmpty() && !kitExtraHas("video") && kit.optString("videoUrl", "").trim().isEmpty()) miss.add("视频");
         if (kitHasType("image") && kitSel("image").isEmpty() && !kitExtraHas("image")) miss.add("图片");
         if (!miss.isEmpty()) {
             TextView mw = new TextView(this);
@@ -1843,6 +1991,8 @@ public class MainActivity extends Activity {
         }
 
         addKitExtrasSection(box);
+        addVideoCaptureSection(box);
+        addAdCleanSection(box);
 
         boolean video = kitHasType("video");
         boolean text = kitHasType("text");
@@ -1946,6 +2096,7 @@ public class MainActivity extends Activity {
         addSettingRow(box, "启用 JavaScript", "对应订阅源 WEB_VIEW 的启用 JavaScript", makeSwitch(enableJs, v -> { enableJs = v; saveSettings(); }));
         addSettingRow(box, "加载 BaseUrl", "相对 URL 以当前页为基准补全", makeSwitch(loadBase, v -> { loadBase = v; saveSettings(); }));
         addSettingRow(box, "提取前审核元素", "点元素后先弹出审核页，确认后才生成规则", makeSwitch(inspectOn, v -> { inspectOn = v; saveSettings(); }));
+        addSettingRow(box, "安全点选", "开 = 点选时遮罩拦截页面点击/广告跳转，并穿透全屏浮层；关 = 旧版直接点选", makeSwitch(safePick, v -> { safePick = v; saveSettings(); }));
         addSection(box, "阅读 App 调试");
         addEditSetting(box, "App 主机 IP", "同一台手机填 127.0.0.1", host, v -> { host = v; saveSettings(); });
         addEditSetting(box, "端口", "阅读 Web 服务默认 1122", port, v -> { port = v; saveSettings(); });
@@ -2171,7 +2322,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("previewMode", previewMode).putString("fetchMode", fetchMode)
             .putBoolean("interact", interact).putBoolean("allowJump", allowJump)
             .putBoolean("enableJs", enableJs).putBoolean("loadBase", loadBase)
-            .putBoolean("inspectOn", inspectOn).putString("host", host).putString("port", port)
+            .putBoolean("inspectOn", inspectOn).putBoolean("safePick", safePick).putString("host", host).putString("port", port)
             .putString("wsPort", wsPort).putBoolean("enabled", enabled).putBoolean("singleUrl", singleUrl)
             .putBoolean("cookieJar", cookieJar).apply();
     }
@@ -2184,6 +2335,7 @@ public class MainActivity extends Activity {
             enableJs = prefs.getBoolean("enableJs", false);
             loadBase = prefs.getBoolean("loadBase", true);
             inspectOn = prefs.getBoolean("inspectOn", true);
+            safePick = prefs.getBoolean("safePick", true);
             host = prefs.getString("host", "127.0.0.1");
             port = prefs.getString("port", "1122");
             wsPort = prefs.getString("wsPort", "");
@@ -2632,7 +2784,7 @@ public class MainActivity extends Activity {
     }
 
     private void clearPick() {
-        picking = false; pendingKey = null; pendingKind = null; pendingLabel = null; pendingExtraIndex = -1; pickInfo = null;
+        picking = false; pendingAdPick = false; pendingKey = null; pendingKind = null; pendingLabel = null; pendingExtraIndex = -1; pickInfo = null;
         treeExpanded.clear();
         inspectorFull = false;
         banner.setVisibility(View.GONE);
@@ -2651,7 +2803,48 @@ public class MainActivity extends Activity {
         syncBridge();
         try {
             JSONObject p = new JSONObject();
-            p.put("key", key); p.put("kind", kind); p.put("label", label); p.put("mode", mode);
+            p.put("key", key); p.put("kind", kind); p.put("label", label); p.put("mode", mode); p.put("safePick", safePick);
+            final String pj = p.toString();
+            ensureBridgeModule("pick", () -> webView.evaluateJavascript("window.__SY && window.__SY.beginPick(" + JSONObject.quote(pj) + ")", null));
+        } catch (Exception ignored) {}
+    }
+    private void fetchAdPickInfo() {
+        ensureBridgeModule("pick", () -> webView.evaluateJavascript("window.__SY && window.__SY.getPickInfo ? window.__SY.getPickInfo() : '{}'", value -> {
+            String s = decodeJsString(value);
+            String rule = "";
+            try { rule = new JSONObject(s).optString("rule", ""); } catch (Exception ignored) {}
+            addAdSelector(rule);
+            clearPick();
+            showWeb();
+        }));
+    }
+    private void addAdSelector(String rule) {
+        String sel = String.valueOf(rule == null ? "" : rule).trim();
+        if (sel.startsWith("@css:")) sel = sel.substring(5).trim();
+        if (sel.isEmpty()) { toast("没有选中有效广告元素"); return; }
+        String cur = kit.optString("adSel", "");
+        boolean exists = false;
+        for (String line : cur.split("\n")) if (line.trim().equals(sel)) { exists = true; break; }
+        if (!exists) cur = cur.trim().isEmpty() ? sel : cur.trim() + "\n" + sel;
+        try { kit.put("adSel", cur); } catch (Exception ignored) {}
+        toast("已加入广告清理选择器");
+        kitChanged(true);
+    }
+    private void beginAdPick() {
+        if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
+        pendingAdPick = true;
+        pendingKey = "__ad"; pendingKind = "ad"; pendingLabel = "广告"; pendingExtraIndex = -1;
+        picking = true; pickInfo = null;
+        treeExpanded.clear();
+        inspectorFull = false;
+        showWeb();
+        bannerText.setText("正在拾取广告元素 · 请点击要删除的广告");
+        banner.setVisibility(View.VISIBLE);
+        syncBridge();
+        try {
+            JSONObject p = new JSONObject();
+            p.put("key", "__ad"); p.put("kind", "ad"); p.put("label", "广告"); p.put("mode", mode);
+            p.put("safePick", safePick); p.put("pickAd", true);
             final String pj = p.toString();
             ensureBridgeModule("pick", () -> webView.evaluateJavascript("window.__SY && window.__SY.beginPick(" + JSONObject.quote(pj) + ")", null));
         } catch (Exception ignored) {}
@@ -3106,7 +3299,7 @@ public class MainActivity extends Activity {
         syncBridge();
         try {
             JSONObject p = new JSONObject();
-            p.put("key", key); p.put("kind", kind); p.put("label", label); p.put("mode", mode);
+            p.put("key", key); p.put("kind", kind); p.put("label", label); p.put("mode", mode); p.put("safePick", safePick);
             final String pj = p.toString();
             final String k = key, kd = kind;
             ensureBridgeModule("pick", () -> webView.evaluateJavascript(
