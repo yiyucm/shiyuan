@@ -173,7 +173,7 @@ public class MainActivity extends Activity {
     };
 
     private static final String[] RSS_TABS = {"basic", "list", "webview", "advanced"};
-    private static final String[] RSS_TAB_NAMES = {"基本", "列表", "WEB_VIEW", "高级"};
+    private static final String[] RSS_TAB_NAMES = {"基本", "列表", "正文", "高级"};
     private static final String[] BOOK_TABS = {"basic", "search", "explore", "info", "toc", "content"};
     private static final String[] BOOK_TAB_NAMES = {"基本", "搜索", "发现", "详情", "目录", "正文"};
 
@@ -196,6 +196,8 @@ public class MainActivity extends Activity {
     private String previewMode = "snap", fetchMode = "static";
     private boolean interact = true, allowJump = true, inspectOn = true, safePick = true;
     private boolean pendingAdPick = false;
+    private String adSel = "", adImg = "", adText = "";
+    private final Runnable adApplyTask = () -> applyAdBlockToWebView(false);
     private final List<String> capturedMedia = java.util.Collections.synchronizedList(new ArrayList<>());
     private volatile boolean captureMedia = false;
     private boolean mediaCaptureDialogShown = false;
@@ -447,9 +449,6 @@ public class MainActivity extends Activity {
             k.put("sel", new JSONObject());
             k.put("attr", new JSONObject());
             k.put("extra", new JSONArray());
-            k.put("adSel", "");
-            k.put("adImg", "");
-            k.put("adText", "");
             k.put("videoUrl", "");
             k.put("follow", new JSONObject().put("jump", 1).put("line", 1).put("auto", true));
             return k;
@@ -547,6 +546,7 @@ public class MainActivity extends Activity {
                     urlInput.setText(tab.url);
                     setStatus(tab.status);
                     injectBridge();
+                    applyAdBlockToWebView(false);
                     if ("edit".equals(panel)) refreshRulePreviews();
                 }
             }
@@ -1414,6 +1414,54 @@ public class MainActivity extends Activity {
         try { return new JSONObject(value); } catch (Exception e) { return null; }
     }
 
+    private String buildAdBlockJs() {
+        JSONObject cfg = new JSONObject();
+        try {
+            JSONArray sels = new JSONArray();
+            for (String line : (adSel == null ? "" : adSel).split("\n")) {
+                String t = line.trim();
+                if (!t.isEmpty()) sels.put(t);
+            }
+            JSONArray imgs = new JSONArray();
+            for (String line : (adImg == null ? "" : adImg).split("[\n,，;；]+")) {
+                String t = line.trim().toLowerCase(Locale.US);
+                if (!t.isEmpty()) imgs.put(t);
+            }
+            JSONArray texts = new JSONArray();
+            for (String line : (adText == null ? "" : adText).split("[\n,，;；]+")) {
+                String t = line.trim();
+                if (!t.isEmpty()) texts.put(t);
+            }
+            cfg.put("sel", sels);
+            cfg.put("img", imgs);
+            cfg.put("text", texts);
+        } catch (Exception ignored) {}
+        String js = "(function(cfg){"
+                + "function hide(el){if(!el||el===document.documentElement||el===document.body)return 0;try{if(el.__syAdHidden)return 0;el.__syAdHidden=1;el.style.setProperty('display','none','important');return 1;}catch(e){return 0;}}"
+                + "function apply(){var n=0;var sels=cfg.sel||[];for(var i=0;i<sels.length;i++){try{var list=document.querySelectorAll(sels[i]);for(var j=0;j<list.length;j++)n+=hide(list[j]);}catch(e){}}"
+                + "var imgs=cfg.img||[];if(imgs.length){var allImg=document.querySelectorAll('img');for(var a=0;a<allImg.length;a++){var im=allImg[a];var src=String(im.currentSrc||im.src||im.getAttribute('src')||im.getAttribute('data-src')||'').toLowerCase();for(var b=0;b<imgs.length;b++){if(imgs[b]&&src.indexOf(imgs[b])>=0){n+=hide(im);break;}}}}"
+                + "var texts=cfg.text||[];if(texts.length){var all=document.querySelectorAll('body *');for(var c=0;c<all.length;c++){var el=all[c];if(el===document.body||el===document.documentElement)continue;var t=String(el.textContent||'').trim();if(!t||t.length>800)continue;var hit=false;for(var d=0;d<texts.length;d++){if(texts[d]&&t.indexOf(texts[d])>=0){hit=true;break;}}if(!hit)continue;var child=false;for(var k=0;k<el.children.length;k++){var ct=String(el.children[k].textContent||'');for(var d2=0;d2<texts.length;d2++){if(texts[d2]&&ct.indexOf(texts[d2])>=0){child=true;break;}}if(child)break;}if(child)continue;var p=el;var done=false;while(p&&p!==document.body&&p!==document.documentElement){try{var cs=window.getComputedStyle(p);if(cs.position==='fixed'||cs.position==='absolute'){n+=hide(p);done=true;break;}}catch(e2){}if(!p.parentElement||p.parentElement===document.body)break;p=p.parentElement;}if(!done)n+=hide(el);}}"
+                + "return n;}"
+                + "window.__syAdApply=apply;"
+                + "try{if(window.__syAdObs){window.__syAdObs.disconnect();}}catch(e3){}"
+                + "try{window.__syAdObs=new MutationObserver(function(){clearTimeout(window.__syAdTimer);window.__syAdTimer=setTimeout(function(){try{apply();}catch(e4){}},300);});window.__syAdObs.observe(document.documentElement,{childList:true,subtree:true});}catch(e5){}"
+                + "return apply();"
+                + "})(" + cfg.toString() + ")";
+        return js;
+    }
+
+    private void applyAdBlockToWebView(boolean toastResult) {
+        if (webView == null || currentUrl == null || currentUrl.isEmpty()) return;
+        try {
+            webView.evaluateJavascript(buildAdBlockJs(), value -> {
+                if (!toastResult) return;
+                int n = 0;
+                try { String s = decodeJsString(value); if (s != null && s.matches("\\d+")) n = Integer.parseInt(s); } catch (Exception ignored) {}
+                toast("广告清理已应用：隐藏 " + n + " 个元素");
+            });
+        } catch (Exception ignored) {}
+    }
+
     private String collectIframes(String html, String base) {
         JSONObject map = new JSONObject();
         try {
@@ -1687,45 +1735,55 @@ public class MainActivity extends Activity {
 
     private void addAdCleanSection(LinearLayout box) {
         TextView cap = new TextView(this);
-        cap.setText("广告清理（可选）");
+        cap.setText("广告清理（网页显示用，不写入正文规则）");
         cap.setTextSize(12); cap.setTextColor(color(R.color.label));
         cap.setPadding(0, dp(12), 0, dp(2));
         box.addView(cap);
-        LinearLayout pickRow = new LinearLayout(this);
-        pickRow.setOrientation(LinearLayout.HORIZONTAL);
-        pickRow.setGravity(Gravity.CENTER_VERTICAL);
-        pickRow.setPadding(0, dp(2), 0, dp(2));
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER_VERTICAL);
+        btnRow.setPadding(0, dp(4), 0, dp(2));
         TextView pickTip = new TextView(this);
-        pickTip.setText("点选广告元素，自动加入删除选择器");
+        pickTip.setText("点选广告会进入工作区，可选父级/子级决定清理范围");
         pickTip.setTextSize(11); pickTip.setTextColor(color(R.color.sub));
         pickTip.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        pickRow.addView(pickTip);
+        btnRow.addView(pickTip);
         TextView pickBtn = new TextView(this);
         pickBtn.setText("点选广告");
         pickBtn.setTextSize(11); pickBtn.setTextColor(color(R.color.white));
         pickBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
         pickBtn.setBackgroundResource(R.drawable.bg_panel_button_primary);
         pickBtn.setOnClickListener(v -> beginAdPick());
-        pickRow.addView(pickBtn);
-        box.addView(pickRow);
-        addKitTextField(box, "删除元素选择器", "每行一个，如 #ad / .banner / iframe[src*=ad]", "adSel", 3);
-        addKitTextField(box, "广告图片关键词/域名", "逗号或换行分隔，如 ad / banner / sponsor", "adImg", 2);
-        addKitTextField(box, "广告文字关键词", "逗号或换行分隔，如 广告 / 推广 / 下载APP", "adText", 2);
+        btnRow.addView(pickBtn);
+        TextView previewBtn = new TextView(this);
+        previewBtn.setText("预览");
+        previewBtn.setTextSize(11); previewBtn.setTextColor(color(R.color.white));
+        previewBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+        previewBtn.setBackgroundResource(R.drawable.bg_panel_button);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.leftMargin = dp(6);
+        previewBtn.setLayoutParams(plp);
+        previewBtn.setOnClickListener(v -> previewAdClean());
+        btnRow.addView(previewBtn);
+        box.addView(btnRow);
+        addAdTextField(box, "删除元素选择器", "每行一个，如 #ad / .banner / iframe[src*=ad]", adSel, 3, v -> adSel = v);
+        addAdTextField(box, "广告图片关键词/域名", "逗号或换行分隔，如 ad / banner / sponsor", adImg, 2, v -> adImg = v);
+        addAdTextField(box, "广告文字关键词", "逗号或换行分隔，如 广告 / 推广 / 下载APP", adText, 2, v -> adText = v);
         TextView tip = new TextView(this);
-        tip.setText("改完点下方「生成内容规则」生效；选择器会从提取前移除，图片/文字关键词会跳过对应内容。");
+        tip.setText("修改后自动套用当前网页并持续监听新插入的广告；刷新网页会重新套用。「预览」会跳到网页看效果。");
         tip.setTextSize(10); tip.setTextColor(color(R.color.sub));
         tip.setPadding(0, dp(2), 0, dp(4));
         box.addView(tip);
     }
 
-    private void addKitTextField(LinearLayout parent, String label, String hint, String key, int maxLines) {
+    private void addAdTextField(LinearLayout parent, String label, String hint, String value, int maxLines, StrCb cb) {
         TextView lab = new TextView(this);
         lab.setText(label + " · " + hint);
         lab.setTextSize(10); lab.setTextColor(color(R.color.sub));
         lab.setPadding(0, dp(6), 0, dp(2));
         parent.addView(lab);
         EditText et = new EditText(this);
-        et.setText(kit.optString(key, ""));
+        et.setText(value == null ? "" : value);
         et.setTextSize(12); et.setTextColor(color(R.color.txt));
         et.setHint(hint);
         et.setSingleLine(false);
@@ -1737,11 +1795,19 @@ public class MainActivity extends Activity {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(Editable s) {
-                try { kit.put(key, s.toString()); } catch (Exception ignored) {}
-                saveState();
+                cb.on(s.toString());
+                saveSettings();
+                ui.removeCallbacks(adApplyTask);
+                ui.postDelayed(adApplyTask, 300);
             }
         });
         parent.addView(et);
+    }
+
+    private void previewAdClean() {
+        if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
+        showWeb();
+        ui.postDelayed(() -> applyAdBlockToWebView(true), 200);
     }
 
     private void addKitExtrasSection(LinearLayout box) {
@@ -1992,7 +2058,6 @@ public class MainActivity extends Activity {
 
         addKitExtrasSection(box);
         addVideoCaptureSection(box);
-        addAdCleanSection(box);
 
         boolean video = kitHasType("video");
         boolean text = kitHasType("text");
@@ -2093,10 +2158,11 @@ public class MainActivity extends Activity {
         addSection(box, "交互模式");
         addSettingRow(box, "与网页交互", "开 = 正常浏览；关 = 不跳转", makeSwitch(interact, v -> { interact = v; saveSettings(); }));
         addSettingRow(box, "点击网页链接", "点链接时在新标签打开，保留当前页面状态", makeSwitch(allowJump, v -> { allowJump = v; saveSettings(); }));
-        addSettingRow(box, "启用 JavaScript", "对应订阅源 WEB_VIEW 的启用 JavaScript", makeSwitch(enableJs, v -> { enableJs = v; saveSettings(); }));
+        addSettingRow(box, "启用 JavaScript", "对应订阅源正文页的启用 JavaScript", makeSwitch(enableJs, v -> { enableJs = v; saveSettings(); }));
         addSettingRow(box, "加载 BaseUrl", "相对 URL 以当前页为基准补全", makeSwitch(loadBase, v -> { loadBase = v; saveSettings(); }));
         addSettingRow(box, "提取前审核元素", "点元素后先弹出审核页，确认后才生成规则", makeSwitch(inspectOn, v -> { inspectOn = v; saveSettings(); }));
         addSettingRow(box, "安全点选", "开 = 点选时遮罩拦截页面点击/广告跳转，并穿透全屏浮层；关 = 旧版直接点选", makeSwitch(safePick, v -> { safePick = v; saveSettings(); }));
+        addAdCleanSection(box);
         addSection(box, "阅读 App 调试");
         addEditSetting(box, "App 主机 IP", "同一台手机填 127.0.0.1", host, v -> { host = v; saveSettings(); });
         addEditSetting(box, "端口", "阅读 Web 服务默认 1122", port, v -> { port = v; saveSettings(); });
@@ -2322,7 +2388,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("previewMode", previewMode).putString("fetchMode", fetchMode)
             .putBoolean("interact", interact).putBoolean("allowJump", allowJump)
             .putBoolean("enableJs", enableJs).putBoolean("loadBase", loadBase)
-            .putBoolean("inspectOn", inspectOn).putBoolean("safePick", safePick).putString("host", host).putString("port", port)
+            .putBoolean("inspectOn", inspectOn).putBoolean("safePick", safePick).putString("adSel", adSel).putString("adImg", adImg).putString("adText", adText).putString("host", host).putString("port", port)
             .putString("wsPort", wsPort).putBoolean("enabled", enabled).putBoolean("singleUrl", singleUrl)
             .putBoolean("cookieJar", cookieJar).apply();
     }
@@ -2336,6 +2402,9 @@ public class MainActivity extends Activity {
             loadBase = prefs.getBoolean("loadBase", true);
             inspectOn = prefs.getBoolean("inspectOn", true);
             safePick = prefs.getBoolean("safePick", true);
+            adSel = prefs.getString("adSel", "");
+            adImg = prefs.getString("adImg", "");
+            adText = prefs.getString("adText", "");
             host = prefs.getString("host", "127.0.0.1");
             port = prefs.getString("port", "1122");
             wsPort = prefs.getString("wsPort", "");
@@ -2811,24 +2880,24 @@ public class MainActivity extends Activity {
     private void fetchAdPickInfo() {
         ensureBridgeModule("pick", () -> webView.evaluateJavascript("window.__SY && window.__SY.getPickInfo ? window.__SY.getPickInfo() : '{}'", value -> {
             String s = decodeJsString(value);
-            String rule = "";
-            try { rule = new JSONObject(s).optString("rule", ""); } catch (Exception ignored) {}
-            addAdSelector(rule);
-            clearPick();
-            showWeb();
+            try { pickInfo = new JSONObject(s); } catch (Exception e) { pickInfo = new JSONObject(); }
+            treeExpanded.clear();
+            treeExpanded.add(0);
+            showInspector();
         }));
     }
     private void addAdSelector(String rule) {
         String sel = String.valueOf(rule == null ? "" : rule).trim();
         if (sel.startsWith("@css:")) sel = sel.substring(5).trim();
         if (sel.isEmpty()) { toast("没有选中有效广告元素"); return; }
-        String cur = kit.optString("adSel", "");
+        String cur = adSel == null ? "" : adSel;
         boolean exists = false;
         for (String line : cur.split("\n")) if (line.trim().equals(sel)) { exists = true; break; }
         if (!exists) cur = cur.trim().isEmpty() ? sel : cur.trim() + "\n" + sel;
-        try { kit.put("adSel", cur); } catch (Exception ignored) {}
+        adSel = cur;
+        saveSettings();
         toast("已加入广告清理选择器");
-        kitChanged(true);
+        applyAdBlockToWebView(false);
     }
     private void beginAdPick() {
         if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
@@ -2855,7 +2924,7 @@ public class MainActivity extends Activity {
             try { pickInfo = new JSONObject(s); } catch (Exception e) { pickInfo = new JSONObject(); }
             treeExpanded.clear();
             treeExpanded.add(0);
-            if (inspectOn) showInspector(); else confirmPick();
+            if (inspectOn || pendingAdPick) showInspector(); else confirmPick();
         }));
     }
     private String methodLabel(String m, boolean rec) {
@@ -3724,6 +3793,12 @@ public class MainActivity extends Activity {
         if (key == null) return;
         final String rule = pickInfo.optString("rule", "");
         if (rule == null || rule.isEmpty()) { toast("没有生成规则"); return; }
+        if (pendingAdPick) {
+            addAdSelector(rule);
+            clearPick();
+            showSettings();
+            return;
+        }
         if (key.startsWith("kit.")) {
             final String sub = key.substring(4);
             evalJsModule("pick", "window.__SY && window.__SY.getKitSelection ? window.__SY.getKitSelection() : '{}'", value -> {
