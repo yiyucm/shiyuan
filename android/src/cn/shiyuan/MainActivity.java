@@ -197,6 +197,7 @@ public class MainActivity extends Activity {
     private boolean interact = true, allowJump = true, inspectOn = true, safePick = true;
     private boolean pendingAdPick = false;
     private boolean adBlock = true;
+    private boolean adPreviewShown = false;
     private String adSel = "", adImg = "", adText = "";
     private final Runnable adApplyTask = () -> applyAdBlockToWebView(false);
     private final List<String> capturedMedia = java.util.Collections.synchronizedList(new ArrayList<>());
@@ -1778,22 +1779,12 @@ public class MainActivity extends Activity {
         pickBtn.setBackgroundResource(R.drawable.bg_panel_button_primary);
         pickBtn.setOnClickListener(v -> beginAdPick());
         btnRow.addView(pickBtn);
-        TextView previewBtn = new TextView(this);
-        previewBtn.setText("预览");
-        previewBtn.setTextSize(11); previewBtn.setTextColor(color(R.color.white));
-        previewBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
-        previewBtn.setBackgroundResource(R.drawable.bg_panel_button);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        plp.leftMargin = dp(6);
-        previewBtn.setLayoutParams(plp);
-        previewBtn.setOnClickListener(v -> previewAdClean());
-        btnRow.addView(previewBtn);
         box.addView(btnRow);
         addAdTextField(box, "删除元素选择器", "每行一个，如 #ad / .banner / iframe[src*=ad]", adSel, 3, v -> adSel = v);
         addAdTextField(box, "广告图片关键词/域名", "逗号或换行分隔，如 ad / banner / sponsor", adImg, 2, v -> adImg = v);
         addAdTextField(box, "广告文字关键词", "逗号或换行分隔，如 广告 / 推广 / 下载APP", adText, 2, v -> adText = v);
         TextView tip = new TextView(this);
-        tip.setText("修改后自动套用当前网页并持续监听新插入的广告；刷新网页会重新套用。「预览」会跳到网页看效果。");
+        tip.setText("修改后自动套用当前网页并持续监听新插入的广告；刷新网页会重新套用。点选广告后可在工作区底部「预览」。");
         tip.setTextSize(10); tip.setTextColor(color(R.color.sub));
         tip.setPadding(0, dp(2), 0, dp(4));
         box.addView(tip);
@@ -1825,13 +1816,6 @@ public class MainActivity extends Activity {
             }
         });
         parent.addView(et);
-    }
-
-    private void previewAdClean() {
-        if (!adBlock) { toast("广告拦截已关闭，请先打开开关"); return; }
-        if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
-        showWeb();
-        ui.postDelayed(() -> applyAdBlockToWebView(true), 200);
     }
 
     private void addKitExtrasSection(LinearLayout box) {
@@ -2878,6 +2862,7 @@ public class MainActivity extends Activity {
     }
 
     private void clearPick() {
+        if (pendingAdPick) clearAdPreviewInWebView();
         picking = false; pendingAdPick = false; pendingKey = null; pendingKind = null; pendingLabel = null; pendingExtraIndex = -1; pickInfo = null;
         treeExpanded.clear();
         inspectorFull = false;
@@ -3117,6 +3102,7 @@ public class MainActivity extends Activity {
 
     private void showInspector() {
         if (pickInfo == null) return;
+        if (pendingAdPick) clearAdPreviewInWebView();
         panel = "inspector";
         applyInspectorSplit();
         banner.setVisibility(View.VISIBLE);
@@ -3347,7 +3333,13 @@ public class MainActivity extends Activity {
         Button ok = smallButton("确认");
         ok.setBackgroundResource(R.drawable.bg_panel_button_primary);
         ok.setOnClickListener(v -> confirmPick());
-        foot.addView(cancel); foot.addView(ok);
+        foot.addView(cancel);
+        if (pendingAdPick) {
+            Button pv = smallButton("预览");
+            pv.setOnClickListener(v -> previewAdPick());
+            foot.addView(pv);
+        }
+        foot.addView(ok);
         rootBox.addView(foot);
 
         panelContainer.addView(rootBox);
@@ -3811,6 +3803,39 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    private void previewAdPick() {
+        if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
+        if (adPreviewShown) { clearAdPreviewInWebView(); toast("已恢复预览"); return; }
+        if (pickInfo == null) { toast("还没有选中元素"); return; }
+        String rule = pickInfo.optString("rule", "");
+        if (rule.startsWith("@css:")) rule = rule.substring(5);
+        final String sel = rule.trim();
+        if (sel.isEmpty()) { toast("没有可预览的选择器"); return; }
+        String js = "(function(sel){var els=[];try{els=Array.prototype.slice.call(document.querySelectorAll(sel));}catch(e){}"
+                + "var arr=window.__syAdPreviewEls=window.__syAdPreviewEls||[];var n=0;"
+                + "for(var i=0;i<els.length;i++){var el=els[i];if(!el||el===document.documentElement||el===document.body)continue;"
+                + "if(el.__syAdPreviewHidden||el.__syAdHidden)continue;"
+                + "try{el.__syAdPreviewOrigDisplay=el.style.getPropertyValue('display')||'';el.__syAdPreviewHidden=1;el.style.setProperty('display','none','important');arr.push(el);n++;}catch(e2){}}"
+                + "return n;})($SY_SEL)";
+        try {
+            webView.evaluateJavascript(js.replace("$SY_SEL", JSONObject.quote(sel)), value -> {
+                int n = 0;
+                try { String s = decodeJsString(value); if (s != null && s.matches("\\d+")) n = Integer.parseInt(s); } catch (Exception ignored) {}
+                if (n > 0) { adPreviewShown = true; toast("预览：已隐藏 " + n + " 个元素；点确认生效，取消恢复"); }
+                else toast("没有命中元素");
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private void clearAdPreviewInWebView() {
+        adPreviewShown = false;
+        if (webView == null) return;
+        String js = "(function(){var arr=window.__syAdPreviewEls||[];var n=0;for(var i=0;i<arr.length;i++){var el=arr[i];if(!el)continue;"
+                + "try{if(el.__syAdPreviewHidden){el.__syAdPreviewHidden=0;if(!el.__syAdHidden){var d=el.__syAdPreviewOrigDisplay||'';if(d)el.style.setProperty('display',d);else el.style.removeProperty('display');}n++;}}catch(e){}}"
+                + "window.__syAdPreviewEls=[];return n;})()";
+        try { webView.evaluateJavascript(js, null); } catch (Exception ignored) {}
+    }
+
     private void confirmPick() {
         if (pickInfo == null) { toast("还没有选中元素"); return; }
         final String key = pendingKey, kind = pendingKind;
@@ -3819,6 +3844,7 @@ public class MainActivity extends Activity {
         final String rule = pickInfo.optString("rule", "");
         if (rule == null || rule.isEmpty()) { toast("没有生成规则"); return; }
         if (pendingAdPick) {
+            clearAdPreviewInWebView();
             addAdSelector(rule);
             clearPick();
             showSettings();
