@@ -196,7 +196,9 @@ public class MainActivity extends Activity {
     private boolean enabled = true, singleUrl = false, cookieJar = true, enableJs = false, loadBase = true;
     private String previewMode = "snap", fetchMode = "static";
     private boolean interact = true, allowJump = true, inspectOn = true, safePick = true;
-    private boolean pendingAdPick = false;
+    private enum PickPurpose { RULE, AD }
+    private PickPurpose pickPurpose = PickPurpose.RULE;
+    private String pickReturnPanel = "edit";
     private boolean adBlock = true;
     private boolean adPreviewShown = false;
     private String adSel = "", adImg = "", adText = "";
@@ -281,7 +283,6 @@ public class MainActivity extends Activity {
         public void onPick(String json) {
             runOnUiThread(() -> {
                 if (pendingKey == null) return;
-                if (pendingAdPick) { fetchAdPickInfo(); return; }
                 fetchPickInfo();
             });
         }
@@ -856,6 +857,7 @@ public class MainActivity extends Activity {
     /** 关闭审核页但保留当前拾取状态，回到全屏网页继续点元素。 */
     private void closeInspector() {
         if (!"inspector".equals(panel)) return;
+        if (isAdPick()) clearAdPreviewInWebView();
         inspectorFull = false;
         pickInfo = null;
         treeExpanded.clear();
@@ -2864,40 +2866,50 @@ public class MainActivity extends Activity {
         catch (Exception e) { return v; }
     }
 
+    private boolean isAdPick() { return pickPurpose == PickPurpose.AD; }
+
     private void clearPick() {
-        if (pendingAdPick) clearAdPreviewInWebView();
-        picking = false; pendingAdPick = false; pendingKey = null; pendingKind = null; pendingLabel = null; pendingExtraIndex = -1; pickInfo = null;
+        boolean ad = isAdPick();
+        if (ad) clearAdPreviewInWebView();
+        picking = false;
+        pickPurpose = PickPurpose.RULE;
+        pickReturnPanel = "edit";
+        pendingKey = null; pendingKind = null; pendingLabel = null; pendingExtraIndex = -1; pickInfo = null;
         treeExpanded.clear();
         inspectorFull = false;
         banner.setVisibility(View.GONE);
         if (bridgeInjected) webView.evaluateJavascript("window.__SY && window.__SY.endPick && window.__SY.endPick()", null);
     }
-    private void cancelPick() { clearPick(); showWeb(); }
+    private void cancelPick() {
+        String ret = pickReturnPanel;
+        clearPick();
+        if ("settings".equals(ret)) showSettings(); else showWeb();
+    }
     private void beginPick(String key, String kind, String label) { beginPick(key, kind, label, -1); }
     private void beginPick(String key, String kind, String label, int extraIndex) {
+        beginPick(key, kind, label, extraIndex, PickPurpose.RULE, "edit", false);
+    }
+    private void beginPick(String key, String kind, String label, int extraIndex,
+                           PickPurpose purpose, String returnPanel, boolean allowAd) {
         if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
+        pickPurpose = purpose;
+        pickReturnPanel = returnPanel == null || returnPanel.isEmpty() ? "edit" : returnPanel;
         pendingKey = key; pendingKind = kind; pendingLabel = label; pendingExtraIndex = extraIndex; picking = true; pickInfo = null;
         treeExpanded.clear();
         inspectorFull = false;
         showWeb();
-        bannerText.setText("正在为 " + label + " 拾取 · 请点击网页上的元素");
+        bannerText.setText(purpose == PickPurpose.AD
+                ? "正在拾取广告元素 · 请点击要删除的广告"
+                : "正在为 " + label + " 拾取 · 请点击网页上的元素");
         banner.setVisibility(View.VISIBLE);
         syncBridge();
         try {
             JSONObject p = new JSONObject();
             p.put("key", key); p.put("kind", kind); p.put("label", label); p.put("mode", mode); p.put("safePick", safePick);
+            if (allowAd) p.put("pickAd", true);
             final String pj = p.toString();
             ensureBridgeModule("pick", () -> webView.evaluateJavascript("window.__SY && window.__SY.beginPick(" + JSONObject.quote(pj) + ")", null));
         } catch (Exception ignored) {}
-    }
-    private void fetchAdPickInfo() {
-        ensureBridgeModule("pick", () -> webView.evaluateJavascript("window.__SY && window.__SY.getPickInfo ? window.__SY.getPickInfo() : '{}'", value -> {
-            String s = decodeJsString(value);
-            try { pickInfo = new JSONObject(s); } catch (Exception e) { pickInfo = new JSONObject(); }
-            treeExpanded.clear();
-            treeExpanded.add(0);
-            showInspector();
-        }));
     }
     private void addAdSelector(String rule) {
         String sel = String.valueOf(rule == null ? "" : rule).trim();
@@ -2914,22 +2926,7 @@ public class MainActivity extends Activity {
     }
     private void beginAdPick() {
         if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
-        pendingAdPick = true;
-        pendingKey = "__ad"; pendingKind = "ad"; pendingLabel = "广告"; pendingExtraIndex = -1;
-        picking = true; pickInfo = null;
-        treeExpanded.clear();
-        inspectorFull = false;
-        showWeb();
-        bannerText.setText("正在拾取广告元素 · 请点击要删除的广告");
-        banner.setVisibility(View.VISIBLE);
-        syncBridge();
-        try {
-            JSONObject p = new JSONObject();
-            p.put("key", "__ad"); p.put("kind", "ad"); p.put("label", "广告"); p.put("mode", mode);
-            p.put("safePick", safePick); p.put("pickAd", true);
-            final String pj = p.toString();
-            ensureBridgeModule("pick", () -> webView.evaluateJavascript("window.__SY && window.__SY.beginPick(" + JSONObject.quote(pj) + ")", null));
-        } catch (Exception ignored) {}
+        beginPick("__ad", "ad", "广告", -1, PickPurpose.AD, "settings", true);
     }
     private void fetchPickInfo() {
         ensureBridgeModule("pick", () -> webView.evaluateJavascript("window.__SY && window.__SY.getPickInfo ? window.__SY.getPickInfo() : '{}'", value -> {
@@ -2937,7 +2934,7 @@ public class MainActivity extends Activity {
             try { pickInfo = new JSONObject(s); } catch (Exception e) { pickInfo = new JSONObject(); }
             treeExpanded.clear();
             treeExpanded.add(0);
-            if (inspectOn || pendingAdPick) showInspector(); else confirmPick();
+            if (inspectOn || isAdPick()) showInspector(); else confirmPick();
         }));
     }
     private interface JsCb { void on(String value); }
@@ -3067,7 +3064,7 @@ public class MainActivity extends Activity {
 
     private void showInspector() {
         if (pickInfo == null) return;
-        if (pendingAdPick) clearAdPreviewInWebView();
+        if (isAdPick()) clearAdPreviewInWebView();
         panel = "inspector";
         applyInspectorSplit();
         banner.setVisibility(View.VISIBLE);
@@ -3299,7 +3296,7 @@ public class MainActivity extends Activity {
         ok.setBackgroundResource(R.drawable.bg_panel_button_primary);
         ok.setOnClickListener(v -> confirmPick());
         foot.addView(cancel);
-        if (pendingAdPick) {
+        if (isAdPick()) {
             Button pv = smallButton("预览");
             pv.setOnClickListener(v -> previewAdPick());
             foot.addView(pv);
@@ -3341,6 +3338,7 @@ public class MainActivity extends Activity {
 
     private void autoPick(String key, String kind, String label) {
         if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
+        pickPurpose = PickPurpose.RULE; pickReturnPanel = "edit";
         pendingKey = key; pendingKind = kind; pendingLabel = label; pendingExtraIndex = -1;
         picking = true; pickInfo = null;
         treeExpanded.clear(); inspectorFull = false;
@@ -3782,11 +3780,12 @@ public class MainActivity extends Activity {
         if (key == null) return;
         final String rule = pickInfo.optString("rule", "");
         if (rule == null || rule.isEmpty()) { toast("没有生成规则"); return; }
-        if (pendingAdPick) {
+        if (isAdPick()) {
             clearAdPreviewInWebView();
             addAdSelector(rule);
+            String ret = pickReturnPanel;
             clearPick();
-            showSettings();
+            if ("settings".equals(ret)) showSettings(); else showWeb();
             return;
         }
         if (key.startsWith("kit.")) {
