@@ -3152,6 +3152,7 @@ public class MainActivity extends Activity {
     }
     private void loadSettings() {
         try {
+            try { new java.io.File(getFilesDir(), "source-backups.json").delete(); } catch (Exception ignored) {}
             previewMode = prefs.getString("previewMode", "snap");
             fetchMode = prefs.getString("fetchMode", "static");
             interact = prefs.getBoolean("interact", true);

@@ -26,7 +26,7 @@
 
 ## 安装
 
-最新 APK：`android/releases/拾源-2.4.36-去备份回滚.apk`。
+最新 APK：`android/releases/拾源-2.4.37-去备份清理.apk`。
 
 包名 `cn.shiyuan`。如果之前安装过签名不同的版本，请先卸载再安装。
 
