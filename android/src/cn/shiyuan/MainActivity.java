@@ -2872,9 +2872,9 @@ public class MainActivity extends Activity {
 
     private boolean isAdPick() { return pickPurpose == PickPurpose.AD; }
 
-    private void clearPick() {
-        boolean ad = isAdPick();
-        if (ad) clearAdPreviewInWebView();
+    private void clearPick() { clearPick(false); }
+    private void clearPick(boolean skipPreviewClear) {
+        if (!skipPreviewClear && isAdPick()) clearAdPreviewInWebView();
         picking = false;
         pickPurpose = PickPurpose.RULE;
         pickReturnPanel = "edit";
@@ -3754,6 +3754,7 @@ public class MainActivity extends Activity {
     }
 
     private void previewAdPick() {
+        if (!adBlock) { toast("广告拦截已关闭，请先在设置打开广告拦截"); return; }
         if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
         if (adPreviewShown) { clearAdPreviewInWebView(); toast("已恢复预览"); return; }
         if (pickInfo == null) { toast("还没有选中元素"); return; }
@@ -3786,9 +3787,11 @@ public class MainActivity extends Activity {
         if (rule == null || rule.isEmpty()) { toast("没有生成规则"); return; }
         if (isAdPick()) {
             clearAdPreviewInWebView();
+            if (!adBlock) { adBlock = true; saveSettings(); }
             addAdSelector(rule);
             String ret = pickReturnPanel;
-            clearPick();
+            clearPick(true);
+            applyAdBlockToWebView(false);
             if ("settings".equals(ret)) showSettings(); else showWeb();
             return;
         }
