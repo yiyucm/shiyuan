@@ -1487,7 +1487,7 @@ function makeRule(key, kind, el, method, attrOverride, mode) {
     B.children = [];
     B.showHtml = false;
     B.picking = true;
-    B.safePick = p.safePick !== false;
+    B.safePick = p.safePick === true;
     syDetach();
     syClearMarks();
     syEnsureStyle();

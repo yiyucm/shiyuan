@@ -27,7 +27,7 @@
 
 ## 安装
 
-最新 APK：`android/releases/拾源-2.4.38-清理规则.apk`。
+最新 APK：`android/releases/拾源-2.4.39-安全点选默认关闭.apk`。
 
 包名 `cn.shiyuan`。如果之前安装过签名不同的版本，请先卸载再安装。
 
@@ -78,3 +78,4 @@ npm test
 - `android/tools`：构建检查工具
 - `tools/image-ui`：WebView 桥接/正文规则/点选器源码与构建脚本
 - `tools/tests`：桥接与广告纯 JS 回归测试（`npm test`）
+- `docs/auto-source-generation.md`：全自动化生成书源/订阅源可行方案

@@ -195,7 +195,7 @@ public class MainActivity extends Activity {
     private String group = "basic";
     private boolean enabled = true, singleUrl = false, cookieJar = true, enableJs = false, loadBase = true;
     private String previewMode = "snap", fetchMode = "static";
-    private boolean interact = true, allowJump = true, inspectOn = true, safePick = true;
+    private boolean interact = true, allowJump = true, inspectOn = true, safePick = false;
     private static final String[][] AD_PRESETS = {
             {"Google AdSense", "ins.adsbygoogle"},
             {".adsbygoogle", ".adsbygoogle"},
@@ -3245,7 +3245,13 @@ public class MainActivity extends Activity {
             enableJs = prefs.getBoolean("enableJs", false);
             loadBase = prefs.getBoolean("loadBase", true);
             inspectOn = prefs.getBoolean("inspectOn", true);
-            safePick = prefs.getBoolean("safePick", true);
+            // 安全点选改为默认关闭；一次性把旧版本默认值 true 迁移为 false，之后尊重用户手动开启。
+            if (!prefs.getBoolean("safePickDefaultOffV1", false)) {
+                safePick = false;
+                prefs.edit().putBoolean("safePickDefaultOffV1", true).putBoolean("safePick", false).apply();
+            } else {
+                safePick = prefs.getBoolean("safePick", false);
+            }
             adBlock = prefs.getBoolean("adBlock", true);
             boolean adRulesMigrated = prefs.contains("adRules")
                     ? adRules.load(prefs.getString("adRules", ""), "")

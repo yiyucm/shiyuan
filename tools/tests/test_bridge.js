@@ -141,7 +141,11 @@ function execRule(w, html, url, c, iframeMap) {
     ok('jump branch extracts target page', /跳转后的正文/.test(r.out) && !/旧页正文/.test(r.out), r.out.slice(0, 200));
   }
 
-  // 安全点选：内容点选跳过全屏广告浮层；广告点选穿透遮罩选到广告层；关闭安全点选恢复旧行为。
+  // 安全点选：默认关闭；开启时内容点选跳过全屏广告浮层；广告点选穿透遮罩选到广告层。
+  const dpick = load('<html><body><div class="content"><p>正文</p></div></body></html>');
+  dpick.__SY.beginPick(JSON.stringify({ key: 'kit.text', kind: 'content' }));
+  ok('safePick defaults off', !dpick.document.getElementById('__sy_pickmask'));
+  dpick.__SY.endPick();
   const p = load('<html><body><div class="content"><p>正文</p></div></body></html>');
   p.__SY.beginPick(JSON.stringify({ key: 'kit.text', kind: 'content', safePick: false }));
   ok('safePick off creates no mask', !p.document.getElementById('__sy_pickmask'));
