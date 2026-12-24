@@ -1,6 +1,6 @@
 {
   "name": "shiyuan-tests",
   "private": true,
-  "scripts": { "test": "node test_bridge.js" },
+  "scripts": { "test": "node test_bridge.js && node test_adblock.js" },
   "devDependencies": { "jsdom": "^24.0.0" }
 }

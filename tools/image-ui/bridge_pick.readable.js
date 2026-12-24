@@ -142,50 +142,7 @@ var $ = function(id){ if(id === "url") return { value: S.url || "" }; return { v
       { kind: "JSOUP Default", label: "Default", rule: defaultRule(el), n: 1, score: 10, sel: "" },
       { kind: "\u552F\u4E00\u5B9A\u4F4D", label: "unique", rule: "@css:" + uniq, n: qsa(root, uniq).length, score: 5, sel: uniq }
     ];
-  }
-  function inferList(root, samples, negatives = [], stop) {
-    const pos = (samples || []).filter(Boolean);
-    if (pos.length < 2) return null;
-    const neg = new Set(negatives || []);
-    let lca = pos[0];
-    while (lca && !pos.every((p) => containsNode(lca, p))) lca = lca.parentElement;
-    if (!lca || lca === root || lca === root.parentNode) lca = root;
-    const groups = new Map();
-    const walk = (node, depth) => {
-      if (!node || node.nodeType !== 1 || depth > 8) return;
-      if (RP_CLASSES.some((c) => String(node.className || "").split(/\s+/).includes(c))) return;
-      const fp = fingerprint(node);
-      if (fp) {
-        if (!groups.has(fp)) groups.set(fp, []);
-        groups.get(fp).push(node);
-      }
-      Array.from(node.children || []).forEach((c) => walk(c, depth + 1));
-    };
-    walk(lca, 0);
-    let best = null;
-    for (const [, nodes2] of groups) {
-      if (nodes2.length < 2) continue;
-      if (!pos.every((p) => nodes2.some((n) => n === p || containsNode(n, p)))) continue;
-      if (nodes2.some((n) => neg.has(n))) continue;
-      if (Array.from(neg).some((n) => nodes2.some((x) => containsNode(x, n)))) continue;
-      if (!best || nodes2.length > best.nodes.length) best = { nodes: nodes2 };
-    }
-    if (!best) return null;
-    const item = best.nodes[0];
-    const parent = item.parentElement;
-    const childSeg = seg(item);
-    const full = parent && parent !== root && parent !== stop ? `${collectionPath(root, parent, stop).slice(-1)[0]?.sel || seg(parent)} > ${childSeg}` : childSeg;
-    const nodes = qsa(root, full);
-    const isItem = /^(li|article|tr|dd|dt|section)$/i.test(item.tagName) || /item|card|row|post/i.test(item.className || "");
-    return {
-      sel: full,
-      n: nodes.length || best.nodes.length,
-      nodes: nodes.length ? nodes : best.nodes,
-      isItem,
-      fp: fingerprint(item)
-    };
-  }
-  var PLACEHOLDER_RE = /default|loading|blank|placeholder|1x1|data:image|base64|thumbnail|spinner|grey|gray|no-?image|pixel|holder/i;
+  }  var PLACEHOLDER_RE = /default|loading|blank|placeholder|1x1|data:image|base64|thumbnail|spinner|grey|gray|no-?image|pixel|holder/i;
   function unwrapImageUrl(u) {
     const s = String(u || "");
     const i = s.indexOf("/api/img?");
@@ -1381,14 +1338,7 @@ function makeRule(key, kind, el, method, attrOverride, mode) {
     try { t = String(el && el.textContent || ""); } catch (e) { t = ""; }
     t = t.replace(/\s+/g, " ").trim();
     return t.slice(0, max || 100);
-  }
-  function syParentDepth(el) {
-    var n = 0;
-    var p = el && el.parentElement;
-    while (p && p !== S.root && p.nodeType === 1) { n++; p = p.parentElement; }
-    return n;
-  }
-  function syInRoot(el) {
+  }  function syInRoot(el) {
     if (!el || el.nodeType !== 1) return false;
     if (el === S.root) return false;
     if (S.root && typeof S.root.contains === "function") {

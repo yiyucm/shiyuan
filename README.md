@@ -27,7 +27,7 @@
 
 ## 安装
 
-最新 APK：`android/releases/拾源-2.4.33-设置滚动保持.apk`。
+最新 APK：`android/releases/拾源-2.4.34-广告性能重构.apk`。
 
 包名 `cn.shiyuan`。如果之前安装过签名不同的版本，请先卸载再安装。
 
@@ -42,9 +42,9 @@ KS_PASS=你的签名密码 ./build.sh
 
 构建输出：`build/拾源-2.0.apk`。签名密钥和密码不包含在仓库中。
 
-构建脚本的 SDK 路径可通过环境变量覆盖：`JAVA_HOME`、`AAPT_JAR`、`COMPILE_JAR`、`BUILD_TOOLS`、`D8_JAR`、`APKSIGNER_JAR`、`LAMBDA_STUBS`。
+构建脚本默认使用 JDK 17、`/opt/android-sdk` 的 Android API 35 编译，并优先使用可执行的 build-tools 35.0.0；如果宿主机架构不能运行该 `aapt2`（例如 arm64 主机上的 x86_64 二进制），会自动回退到 `/usr/lib/android-sdk/build-tools/29.0.3`，此时 `AAPT_JAR` 默认使用 `/usr/lib/android-sdk/platforms/android-23/android.jar`。编译、D8 和签名仍使用 build-tools 35.0.0。可通过环境变量覆盖：`ANDROID_SDK_ROOT`、`ANDROID_API_LEVEL`、`JAVA_HOME`、`AAPT_JAR`、`COMPILE_JAR`、`BUILD_TOOLS`、`TOOLS_BUILD_TOOLS`、`D8_JAR`、`APKSIGNER_JAR`、`LAMBDA_STUBS`。
 
-前端桥接脚本源码在 `tools/image-ui`：
+前端桥接脚本源码在 `tools/image-ui`，构建依赖使用本目录 `package.json` 中的本地依赖（仓库不提交 `node_modules`，构建脚本也不再回退到 `/tmp`）：
 
 ```bash
 cd tools/image-ui
@@ -54,6 +54,20 @@ npm run build
 
 会生成 `android/assets/bridge_kit.js`、`bridge_pick.js`、`bridge_pick_auto.js`。自动候选引擎是独立模块，只在点「自动」时加载。
 
+## 测试
+
+`tools/tests` 可直接在仓库内运行（依赖 `jsdom` 同样通过本地 `npm install` 安装）：
+
+```bash
+cd tools/tests
+npm install
+npm test
+```
+
+- `node test_bridge.js`：点选/自动候选、正文规则生成与按类型裁剪、自检、iframe `player_aaaa`（encrypt 0/1/2）、固定视频地址、纯文字/纯视频规则执行、安全点选与广告点选、源码清理与构建脚本静态检查。
+- `node test_adblock.js`：从 `AdBlockManager.java` 抽取注入脚本，验证 keep 白名单（apply/preview/test 共用）、广告选择器清理与 CSS 兜底、预览高亮/清除、关闭恢复。
+- 覆盖边界：Android 原生设置页与 `MainActivity` 的广告规则 UI（编辑/导入导出/局部刷新等）属于 Java/UI 逻辑，不在 Node JS 测试范围内。
+
 ## 目录
 
 - `android/src`：Java 源码
@@ -62,4 +76,4 @@ npm run build
 - `android/releases`：APK
 - `android/tools`：构建检查工具
 - `tools/image-ui`：WebView 桥接/正文规则/点选器源码与构建脚本
-- `tools/tests`：桥接回归测试（`node test_bridge.js`）
+- `tools/tests`：桥接与广告纯 JS 回归测试（`npm test`）

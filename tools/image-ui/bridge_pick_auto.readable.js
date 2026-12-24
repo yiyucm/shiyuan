@@ -53,20 +53,9 @@ var SY_STYLE_ID=A.SY_STYLE_ID, PLACEHOLDER_RE=A.PLACEHOLDER_RE;
   function acSkipTag(el) {
     return /^(script|style|noscript|head|meta|link|title|svg|canvas|template)$/i.test(acTag(el));
   }
-  function acQsa(root, sel) { try { return qsa(root, sel); } catch (e) { return []; } }
-  function acContains(a, b) {
-    if (!a || !b) return false;
-    if (a === b) return true;
-    try { return typeof a.contains === "function" ? a.contains(b) : containsNode(a, b); } catch (e) { return false; }
-  }
-  function acMatches(el, sel) {
+  function acQsa(root, sel) { try { return qsa(root, sel); } catch (e) { return []; } }  function acMatches(el, sel) {
     try { return !!(el && el.nodeType === 1 && typeof el.matches === "function" && el.matches(sel)); } catch (e) { return false; }
-  }
-  function acUses(sel) {
-    var s = String(sel || "");
-    return /[#.\[>+~,]/.test(s);
-  }
-  function acSegWithNth(el, withNth) {
+  }  function acSegWithNth(el, withNth) {
     if (!el || el.nodeType !== 1) return "";
     var tag = acTag(el);
     var s = seg(el);
@@ -579,11 +568,7 @@ var SY_STYLE_ID=A.SY_STYLE_ID, PLACEHOLDER_RE=A.PLACEHOLDER_RE;
     if (role === "date" && attr === "datetime") return String(node.getAttribute("datetime") || "").trim();
     if (method === "text" && String(attr).toLowerCase() === "owntext") return acOwnText(node);
     return acText(node);
-  }
-  function acValueText(text) {
-    return String(text == null ? "" : text).replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
-  }
-  function acLinkText(el) {
+  }  function acLinkText(el) {
     var t = 0;
     try {
       var as = el.querySelectorAll("a");

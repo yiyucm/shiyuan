@@ -318,6 +318,16 @@ var RULE_IMG_HELPERS = [pickSrc, attrVal, isJunk, rAbs];
 function ruleSrc(fn, helpers) {
   return helpers.map(String).join(';\n') + ';\n(' + String(fn) + ')';
 }
+var RULE_IF_RE = /\/\*@sy:if ([\w|]+)\*\/([\s\S]*?)\/\*@sy:end\*\//g;
+function ruleSlim(fn, helpers, flags) {
+  var src = ruleSrc(fn, helpers);
+  if (!flags) return src;
+  return src.replace(RULE_IF_RE, function (m, cond, body) {
+    var keys = cond.split('|');
+    for (var i = 0; i < keys.length; i++) if (flags[keys[i]]) return body;
+    return '';
+  });
+}
 
 var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPISODE, PAGER) {
   var html = String(src == null ? '' : src);
@@ -329,6 +339,7 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
     var A = String.fromCharCode(38);
     return String(s).replace(/&/g, A + 'amp;').replace(/</g, A + 'lt;').replace(/>/g, A + 'gt;').replace(/"/g, A + 'quot;');
   }
+  /*@sy:if jump*/
   function rpTitleOf(h) {
     var m = h.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || h.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     if (!m) return '';
@@ -336,8 +347,12 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
     if (t.length > 60) t = t.substring(0, 60) + '…';
     return t;
   }
+  /*@sy:end*/
   clean = rpDoClean(html);
+  /*@sy:if jump*/
   var pageTitle = rpTitleOf(clean);
+  /*@sy:end*/
+  /*@sy:if text*/
   function rpKids(n) {
     if (!n) return [];
     try { if (n.childNodes && typeof n.childNodes.length === 'number') return rpArr(n.childNodes); } catch (e) {}
@@ -360,6 +375,8 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
     var t = rpTag(n);
     return !!t && t.charAt(0) !== '#';
   }
+  /*@sy:end*/
+  /*@sy:if text|jump|episodes*/
   function rpTextOf(n) {
     if (!n) return '';
     try { if (typeof n.nodeValue === 'string') return n.nodeValue; } catch (e) {}
@@ -367,6 +384,8 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
     try { if (typeof n.text === 'function') return String(n.text()); } catch (e3) {}
     return '';
   }
+  /*@sy:end*/
+  /*@sy:if jump*/
   function playIdx(links) {
     var best = 0, bestScore = 0;
     for (var i = 0; i < links.length; i++) {
@@ -384,6 +403,8 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
     try { links.bestScore = bestScore; } catch (e) {}
     return bestScore > 0 ? best : 0;
   }
+  /*@sy:end*/
+  /*@sy:if jump*/
   /* ---------- 跳转页 ---------- */
   (function () {
     if (!SEL.jump && !SEL.line) return;
@@ -463,12 +484,16 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
       } catch (e) {}
     }
   })();
+  /*@sy:end*/
+  /*@sy:if image*/
   /* ---------- 图片工具 ---------- */
   function httpsUp(u) {
     if (!u) return u;
     if (CFG.httpsImg === false) return u;
     return /^http:\/\//i.test(u) ? 'https://' + u.substring(7) : u;
   }
+  /*@sy:end*/
+  /*@sy:if text*/
   /* ---------- 文字 ---------- */
   var SKIP_TAG = { script: 1, style: 1, noscript: 1, iframe: 1, form: 1, button: 1, input: 1, select: 1, textarea: 1, svg: 1, canvas: 1, template: 1, video: 1, audio: 1, img: 1, picture: 1 };
   var KEEP_TAG = { a: 1, b: 1, strong: 1, em: 1, i: 1, u: 1, s: 1, mark: 1, sup: 1, sub: 1, code: 1, small: 1, span: 1, font: 1 };
@@ -547,6 +572,8 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
     }
     return outHtml;
   }
+  /*@sy:end*/
+  /*@sy:if image*/
   /* ---------- 图片 ---------- */
   var imgs = [];
   if (CFG.image) (function () {
@@ -588,11 +615,16 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
     if (imgs.length < 2) for (var q = 0; q < nosAll.length; q++) collect(nosAll[q].tag, nosAll[q].attr);
     if (imgs.length > 300) imgs = imgs.slice(0, 300);
   })();
+  /*@sy:end*/
   /* ---------- 视频 ---------- */
+  /*@sy:if video*/
   var vids = [];
-  if (CFG.video) {
-    if (CFG.videoFixed) vids.push(String(CFG.videoFixed));
-    if (!CFG.videoFixed) (function () {
+  /*@sy:end*/
+  /*@sy:if videoFixed*/
+  vids.push(String(CFG.videoFixed));
+  /*@sy:end*/
+  /*@sy:if videoDynamic*/
+    (function () {
       var sels = Array.isArray(SEL.video) ? SEL.video : [SEL.video];
       var attrs = Array.isArray(ATTR.video) ? ATTR.video : [ATTR.video];
       if (!sels.length) return;
@@ -625,7 +657,7 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
         }
       }
     })();
-    if (!CFG.videoFixed) (function () {
+    (function () {
       if (vids.length) return;
       var blocks = String(html).match(/<script[^>]*>[\s\S]*?<\/script>/gi) || [];
       var seen2 = {};
@@ -658,9 +690,8 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
         }
       }
     })();
-  }
     /* 只有 iframe/播放页时，抓取 iframe 页面再解析直链 / player_aaaa */
-    if (CFG.video && !CFG.videoFixed) (function () {
+    (function () {
       if (vids.length) return;
       if (typeof java === 'undefined' || !java.ajax) return;
       var sels = Array.isArray(SEL.video) ? SEL.video : [SEL.video];
@@ -722,7 +753,9 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
         while ((mm = re.exec(body)) !== null) { add3(mm[2]); if (vids.length >= 5) break; }
       }
     })();
+  /*@sy:end*/
   /* ---------- 选集 ---------- */
+  /*@sy:if episodes*/
   var eps = [];
   if (CFG.episodes) (function () {
     var seen = {};
@@ -749,13 +782,19 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
     if (SEL.line) scan(rpQ(SEL.line));
     if (!eps.length && SEL.ep) scan(rpQ(SEL.ep));
   })();
+  /*@sy:end*/
   /* ---------- 下一页：按已选翻页区自动识别下一页和总页数 ---------- */
+  /*@sy:if image|paging*/
   var pInfo = rpPageInfo(rpRoot(), SEL.page, baseUrl);
+  /*@sy:end*/
+  /*@sy:if paging*/
   var nextUrl = pInfo.next || '';
+  /*@sy:end*/
   /* ---------- 组装 ---------- */
   var out = '';
   if (STYLE) out = '<style>' + STYLE + '</style>';
   out = '<div id="rpwrap">' + out;
+  /*@sy:if video*/
   if (CFG.video && vids.length) {
     var vs = '<div id="rpvbox"><div class="rpv" data-v="' + escHtml(vids[0] || '') + '">';
     vs += '<video id="rpv" controls muted preload="metadata" playsinline webkit-playsinline></video>';
@@ -769,6 +808,8 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
     }
     out += vs + '</div>';
   }
+  /*@sy:end*/
+  /*@sy:if episodes*/
   if (CFG.episodes && eps.length) {
     var es = '<div id="rpep">';
     for (var ei = 0; ei < eps.length; ei++) {
@@ -776,19 +817,26 @@ var RULE_GENERAL = function (CFG, SEL, ATTR, FOLLOW, src, STYLE, UI, VIDEO, EPIS
     }
     out += es + '</div>';
   }
+  /*@sy:end*/
+  /*@sy:if text*/
   if (CFG.text) {
     var txtHtml = pickText();
     if (txtHtml) out += '<div id="rptxt">' + txtHtml + '</div>';
   }
+  /*@sy:end*/
+  /*@sy:if image*/
   if (CFG.image) {
     var imgHtml = '';
     for (var gi = 0; gi < imgs.length; gi++) imgHtml += '<img src="' + escHtml(imgs[gi]) + '"' + (gi < 8 ? '' : ' loading="lazy"') + '>';
     if (imgHtml) out += '<div id="rpimg"><div class="rp-tag">' + imgs.length + '/' + (pInfo.current || 1) + '/' + (pInfo.total || (SEL.page ? 0 : 1)) + '</div>' + imgHtml + '</div>';
   }
+  /*@sy:end*/
   if (out.indexOf('id="rptxt"') < 0 && out.indexOf('id="rpimg"') < 0 && out.indexOf('id="rpvbox"') < 0 && out.indexOf('id="rpep"') < 0) {
     out += '<div class="rp-tag">没有取到内容 · 回拾源点选要提取的区域</div>';
   }
+  /*@sy:if paging*/
   if (SEL.page) out += '<div id="rpnext" data-next="' + escHtml(nextUrl) + '" data-pages="' + (pInfo.total || 0) + '"></div>';
+  /*@sy:end*/
   out += VIDEO + EPISODE + PAGER + UI;
   out += '</div>';
   result = out;
@@ -1675,6 +1723,24 @@ function buildGeneralRule(c) {
   var videoOn = !!(c.video && (c.sels.video.length || c.videoUrl));
   var pickEp = !!(c.episodes && (c.sel.ep || c.sel.line));
   var paging = !!(c.paging && c.sel.page);
+  var jumpOn = !!(c.sel.jump || c.sel.line);
+  var flags = {
+    text: pickText,
+    image: pickImage,
+    video: videoOn,
+    videoFixed: !!(videoOn && c.videoUrl),
+    videoDynamic: !!(videoOn && !c.videoUrl),
+    episodes: pickEp,
+    jump: jumpOn,
+    paging: paging
+  };
+  var needDom = !!(pickText || pickImage || flags.videoDynamic || pickEp || jumpOn || paging);
+  var helpers = [];
+  if (needDom) helpers.push(rpArr, rpAll, rpRoot, rpQ, rpTag, rpAttr);
+  if (pickImage || flags.videoDynamic || pickEp) helpers.push(rpSelf);
+  if (pickImage || paging) helpers.push(rpPageInfo);
+  if (needDom) helpers.push(rAbs);
+  if (pickImage) helpers.push(pickSrc, attrVal, isJunk);
   var singlePage = singlePagerLink(c.sel.page);
   var selText = c.sels.text.length > 1 ? c.sels.text : (c.sels.text[0] || c.sel.text || '');
   var selImage = c.sels.image.length > 1 ? c.sels.image : (c.sels.image[0] || c.sel.image || '');
@@ -1685,7 +1751,7 @@ function buildGeneralRule(c) {
   var sel = { text: selText, image: selImage, video: selVideo, ep: c.sel.ep, page: c.sel.page, jump: c.sel.jump, line: c.sel.line };
   var attr = { image: attrImage, video: attrVideo, ep: c.attr.ep, jump: c.attr.jump, line: c.attr.line };
   var args = ['CFG', 'SEL', 'ATTR', 'FOLLOW', 'src', JSON.stringify(styleFor(c)), JSON.stringify(pickImage ? uiScript(c) : ''), JSON.stringify(videoOn ? VIDEO_SCRIPT : ''), JSON.stringify(pickEp ? EPISODE_SCRIPT : ''), JSON.stringify(paging ? pagerScript(c, singlePage) : '')];
-  return '<js>\nvar SY_MARK=' + JSON.stringify(KIT_MARK) + ';\nvar CFG=' + JSON.stringify(cfg) + ';\nvar SEL=' + JSON.stringify(sel) + ';\nvar ATTR=' + JSON.stringify(attr) + ';\nvar FOLLOW=' + JSON.stringify(c.follow) + ';\n' + RULE_HEAD + ruleSrc(RULE_GENERAL, RULE_DOM_HELPERS.concat(RULE_IMG_HELPERS)) + '(' + args.join(',') + ');\n</js>\n';
+  return '<js>\nvar SY_MARK=' + JSON.stringify(KIT_MARK) + ';\nvar CFG=' + JSON.stringify(cfg) + ';\nvar SEL=' + JSON.stringify(sel) + ';\nvar ATTR=' + JSON.stringify(attr) + ';\nvar FOLLOW=' + JSON.stringify(c.follow) + ';\n' + RULE_HEAD + ruleSlim(RULE_GENERAL, helpers, flags) + '(' + args.join(',') + ');\n</js>\n';
 }
 function singlePagerLink(sel) {
   if (!sel || !S.root || !S.root.querySelectorAll) return false;

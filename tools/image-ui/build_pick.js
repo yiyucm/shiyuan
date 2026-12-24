@@ -1,9 +1,12 @@
 const fs = require('fs');
 const path = require('path');
-function load(name) {
-  try { return require(name); } catch (e) { return require('/tmp/minify/node_modules/' + name); }
+let minify;
+try {
+  ({ minify } = require('terser'));
+} catch (e) {
+  console.error('Missing dependency terser. Run `npm install` in tools/image-ui first.');
+  process.exit(1);
 }
-const { minify } = load('terser');
 
 (async () => {
   const dir = __dirname;
