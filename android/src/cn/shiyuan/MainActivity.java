@@ -1970,7 +1970,7 @@ public class MainActivity extends Activity {
     private void renderAdRulesSection(final LinearLayout hostBox, final String host) {
         hostBox.removeAllViews();
         final String[] cats = {"all", "other", "here"};
-        final String[] labels = {"全站", "各站", "本站"};
+        final String[] labels = {"全站", "个站", "本站"};
         final int[] counts = new int[cats.length];
         for (AdRule r : adRules) {
             String c = adCategoryOf(r, host);
@@ -2004,7 +2004,7 @@ public class MainActivity extends Activity {
         hostBox.addView(tabs);
 
         final String curCat = adCategoryTab;
-        final String curLabel = "all".equals(curCat) ? "全站" : "other".equals(curCat) ? "各站" : "本站";
+        final String curLabel = "all".equals(curCat) ? "全站" : "other".equals(curCat) ? "个站" : "本站";
         final List<AdRule> selectedRules = new ArrayList<>();
         for (AdRule r : adRules) if (curCat.equals(adCategoryOf(r, host))) selectedRules.add(r);
 
@@ -2030,11 +2030,9 @@ public class MainActivity extends Activity {
         hostBox.addView(head);
 
         InnerScrollView sv = new InnerScrollView(this);
-        int h = dp(36) + selectedRules.size() * dp(54);
-        h = Math.max(dp(80), Math.min(dp(280), h));
-        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
+        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)));
         sv.setFillViewport(true);
-        sv.setNestedScrollingEnabled(true);
+        sv.setNestedScrollingEnabled(false);
         sv.setBackgroundResource(R.drawable.bg_dbgstat);
         LinearLayout listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
