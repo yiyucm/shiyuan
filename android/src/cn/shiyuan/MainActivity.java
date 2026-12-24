@@ -222,6 +222,7 @@ public class MainActivity extends Activity {
     private final Set<String> adPausedHosts = new HashSet<>();
     private final Map<String, Integer> adHits = new HashMap<>();
     private String adLastDiag = "";
+    private String adCategoryTab = "all";
     private final Runnable adApplyTask = () -> applyAdBlockToWebView(false);
     private final List<String> capturedMedia = java.util.Collections.synchronizedList(new ArrayList<>());
     private volatile boolean captureMedia = false;
@@ -1934,73 +1935,124 @@ public class MainActivity extends Activity {
         box.addView(tip);
     }
 
+    private static final class InnerScrollView extends ScrollView {
+        InnerScrollView(Context c) { super(c); }
+        @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && getParent() != null) {
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            return super.onInterceptTouchEvent(ev);
+        }
+        @Override public boolean onTouchEvent(MotionEvent ev) {
+            int a = ev.getActionMasked();
+            if ((a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) && getParent() != null) {
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && getParent() != null) {
+                getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            return super.onTouchEvent(ev);
+        }
+    }
+
     private void addAdRulesBox(LinearLayout parent, final String host) {
         TextView cap = new TextView(this);
-        cap.setText("广告规则（可滚动）");
+        cap.setText("广告规则（可滚动，按分类切换）");
         cap.setTextSize(11); cap.setTextColor(color(R.color.sub));
         cap.setPadding(0, dp(6), 0, dp(2));
         parent.addView(cap);
-        ScrollView sv = new ScrollView(this);
-        int h = dp(40) + adRules.size() * dp(54);
-        h = Math.max(dp(110), Math.min(dp(280), h));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h);
-        sv.setLayoutParams(slp);
+        final LinearLayout hostBox = new LinearLayout(this);
+        hostBox.setOrientation(LinearLayout.VERTICAL);
+        parent.addView(hostBox);
+        renderAdRulesSection(hostBox, host);
+    }
+
+    private void renderAdRulesSection(final LinearLayout hostBox, final String host) {
+        hostBox.removeAllViews();
+        final String[] cats = {"all", "other", "here"};
+        final String[] labels = {"全站", "各站", "本站"};
+        final int[] counts = new int[cats.length];
+        for (AdRule r : adRules) {
+            String c = adCategoryOf(r, host);
+            for (int i = 0; i < cats.length; i++) if (cats[i].equals(c)) counts[i]++;
+        }
+        if (adCategoryTab == null) adCategoryTab = "all";
+        boolean valid = false;
+        for (String c : cats) if (c.equals(adCategoryTab)) valid = true;
+        if (!valid) adCategoryTab = "all";
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(0, dp(2), 0, dp(4));
+        for (int i = 0; i < cats.length; i++) {
+            final String cat = cats[i];
+            final String label = labels[i];
+            boolean selected = cat.equals(adCategoryTab);
+            TextView tab = new TextView(this);
+            tab.setText(label + " " + counts[i]);
+            tab.setTextSize(11);
+            tab.setTextColor(color(R.color.white));
+            tab.setGravity(Gravity.CENTER);
+            tab.setPadding(dp(4), dp(7), dp(4), dp(7));
+            tab.setBackgroundResource(selected ? R.drawable.bg_panel_button_primary : R.drawable.bg_panel_button);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            lp.leftMargin = dp(2); lp.rightMargin = dp(2);
+            tab.setLayoutParams(lp);
+            tab.setOnClickListener(v -> { adCategoryTab = cat; renderAdRulesSection(hostBox, host); });
+            tabs.addView(tab);
+        }
+        hostBox.addView(tabs);
+
+        final String curCat = adCategoryTab;
+        final String curLabel = "all".equals(curCat) ? "全站" : "other".equals(curCat) ? "各站" : "本站";
+        final List<AdRule> selectedRules = new ArrayList<>();
+        for (AdRule r : adRules) if (curCat.equals(adCategoryOf(r, host))) selectedRules.add(r);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, dp(5), 0, dp(3));
+        TextView title = new TextView(this);
+        title.setText(curLabel + "规则（" + selectedRules.size() + "）");
+        title.setTextSize(11); title.setTextColor(color(R.color.label));
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(title);
+        TextView clear = new TextView(this);
+        clear.setText("删除全部");
+        clear.setTextSize(10);
+        clear.setTextColor(selectedRules.isEmpty() ? color(R.color.sub) : color(R.color.warn));
+        clear.setPadding(dp(8), dp(3), dp(4), dp(3));
+        clear.setOnClickListener(v -> {
+            if (selectedRules.isEmpty()) { toast("该分类没有规则"); return; }
+            confirmClearAdCategory(curLabel, selectedRules);
+        });
+        head.addView(clear);
+        hostBox.addView(head);
+
+        InnerScrollView sv = new InnerScrollView(this);
+        int h = dp(36) + selectedRules.size() * dp(54);
+        h = Math.max(dp(80), Math.min(dp(280), h));
+        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
         sv.setFillViewport(true);
+        sv.setNestedScrollingEnabled(true);
         sv.setBackgroundResource(R.drawable.bg_dbgstat);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(8), dp(4), dp(8), dp(6));
-        sv.addView(box);
-        parent.addView(sv);
-        String[] cats = {"all", "other", "here"};
-        String[] labels = {"全站", "各站", "本站"};
-        for (int ci = 0; ci < cats.length; ci++) {
-            final String cat = cats[ci];
-            final String label = labels[ci];
-            final List<AdRule> list = new ArrayList<>();
+        LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        listBox.setPadding(dp(8), dp(4), dp(8), dp(6));
+        sv.addView(listBox);
+        if (selectedRules.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("该分类暂无规则");
+            empty.setTextSize(10); empty.setTextColor(0xFF6D6D6D);
+            empty.setPadding(dp(2), dp(4), 0, dp(4));
+            listBox.addView(empty);
+        } else {
             for (int i = 0; i < adRules.size(); i++) {
                 AdRule r = adRules.get(i);
-                if (cat.equals(adCategoryOf(r, host))) list.add(r);
-            }
-            LinearLayout head = new LinearLayout(this);
-            head.setOrientation(LinearLayout.HORIZONTAL);
-            head.setGravity(Gravity.CENTER_VERTICAL);
-            head.setPadding(0, dp(5), 0, dp(3));
-            TextView title = new TextView(this);
-            title.setText(label + "（" + list.size() + "）");
-            title.setTextSize(11); title.setTextColor(color(R.color.label));
-            title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            head.addView(title);
-            TextView clear = new TextView(this);
-            clear.setText("删除全部");
-            clear.setTextSize(10);
-            clear.setTextColor(list.isEmpty() ? color(R.color.sub) : color(R.color.warn));
-            clear.setPadding(dp(8), dp(3), dp(4), dp(3));
-            clear.setOnClickListener(v -> {
-                if (list.isEmpty()) { toast("该分类没有规则"); return; }
-                confirmClearAdCategory(label, list);
-            });
-            head.addView(clear);
-            box.addView(head);
-            if (list.isEmpty()) {
-                TextView empty = new TextView(this);
-                empty.setText("暂无规则");
-                empty.setTextSize(10); empty.setTextColor(0xFF6D6D6D);
-                empty.setPadding(dp(2), dp(2), 0, dp(4));
-                box.addView(empty);
-            } else {
-                for (int i = 0; i < adRules.size(); i++) {
-                    AdRule r = adRules.get(i);
-                    if (cat.equals(adCategoryOf(r, host))) addAdRuleRow(box, i);
-                }
-            }
-            if (ci < cats.length - 1) {
-                View line = new View(this);
-                line.setBackgroundColor(color(R.color.line));
-                line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-                box.addView(line);
+                if (curCat.equals(adCategoryOf(r, host))) addAdRuleRow(listBox, i);
             }
         }
+        hostBox.addView(sv);
     }
 
     private String adCategoryOf(AdRule r, String host) {
