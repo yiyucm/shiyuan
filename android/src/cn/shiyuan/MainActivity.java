@@ -196,12 +196,32 @@ public class MainActivity extends Activity {
     private boolean enabled = true, singleUrl = false, cookieJar = true, enableJs = false, loadBase = true;
     private String previewMode = "snap", fetchMode = "static";
     private boolean interact = true, allowJump = true, inspectOn = true, safePick = true;
+    private static final String[][] AD_PRESETS = {
+            {"Google AdSense", "ins.adsbygoogle"},
+            {".adsbygoogle", ".adsbygoogle"},
+            {"DoubleClick iframe", "iframe[src*=\"doubleclick.net\"]"},
+            {"Google 广告 iframe", "iframe[src*=\"googlesyndication.com\"]"},
+            {"以 ad- 开头的 id", "[id^=\"ad-\"]"},
+            {"advert 类", "[class*=\"advert\"]"},
+            {"sponsor 类", "[class*=\"sponsor\"]"},
+            {"常见弹窗容器", ".modal, .popup, .overlay"}
+    };
     private enum PickPurpose { RULE, AD }
     private PickPurpose pickPurpose = PickPurpose.RULE;
     private String pickReturnPanel = "edit";
     private boolean adBlock = true;
     private boolean adPreviewShown = false;
-    private String adSel = "", adImg = "", adText = "";
+    private static final class AdRule {
+        String sel = "";
+        String scope = "*";
+        boolean enabled = true;
+        AdRule(String sel, String scope, boolean enabled) { this.sel = sel; this.scope = scope; this.enabled = enabled; }
+    }
+    private final List<AdRule> adRules = new ArrayList<>();
+    private final List<String> adKeep = new ArrayList<>();
+    private final Set<String> adPausedHosts = new HashSet<>();
+    private final Map<String, Integer> adHits = new HashMap<>();
+    private String adLastDiag = "";
     private final Runnable adApplyTask = () -> applyAdBlockToWebView(false);
     private final List<String> capturedMedia = java.util.Collections.synchronizedList(new ArrayList<>());
     private volatile boolean captureMedia = false;
@@ -1425,8 +1445,109 @@ public class MainActivity extends Activity {
         try { return new JSONObject(value); } catch (Exception e) { return null; }
     }
 
+    private String saveAdRulesJson() {
+        JSONArray a = new JSONArray();
+        for (AdRule r : adRules) {
+            if (r == null || r.sel == null || r.sel.trim().isEmpty()) continue;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("sel", r.sel);
+                o.put("scope", r.scope == null ? "*" : r.scope);
+                o.put("enabled", r.enabled);
+                a.put(o);
+            } catch (Exception ignored) {}
+        }
+        return a.toString();
+    }
+
+    private void loadAdRules(String json, String legacySel) {
+        adRules.clear();
+        try {
+            if (json != null && !json.trim().isEmpty()) {
+                JSONArray a = new JSONArray(json);
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.optJSONObject(i);
+                    if (o == null) continue;
+                    String sel = o.optString("sel", "").trim();
+                    if (sel.isEmpty()) continue;
+                    adRules.add(new AdRule(sel, normalizeAdScope(o.optString("scope", "*")), o.optBoolean("enabled", true)));
+                }
+            }
+        } catch (Exception ignored) {}
+        if (adRules.isEmpty() && legacySel != null) {
+            for (String line : legacySel.split("\n")) {
+                String t = line.trim();
+                if (!t.isEmpty()) adRules.add(new AdRule(t, "*", true));
+            }
+        }
+    }
+
+    private String currentHost() {
+        String u = currentUrl == null ? "" : currentUrl;
+        return hostOf(u).toLowerCase(Locale.US);
+    }
+
+    private boolean adSitePaused() {
+        String h = currentHost();
+        return !h.isEmpty() && adPausedHosts.contains(h);
+    }
+
+    private boolean adScopeMatches(String scope, String host) {
+        String s = scope == null ? "" : scope.trim().toLowerCase(Locale.US);
+        if (s.isEmpty() || "*".equals(s) || "all".equals(s)) return true;
+        String h = host == null ? "" : host.trim().toLowerCase(Locale.US);
+        if (h.isEmpty()) return false;
+        if (s.startsWith("*.")) s = s.substring(2);
+        if (s.startsWith(".")) s = s.substring(1);
+        return h.equals(s) || h.endsWith("." + s);
+    }
+
+    private List<String> effectiveAdSelectors() {
+        List<String> out = new ArrayList<>();
+        if (!adBlock || adSitePaused()) return out;
+        String host = currentHost();
+        for (AdRule r : adRules) {
+            if (r == null || !r.enabled || r.sel == null || r.sel.trim().isEmpty()) continue;
+            if (!adScopeMatches(r.scope, host)) continue;
+            if (!out.contains(r.sel)) out.add(r.sel);
+        }
+        return out;
+    }
+
+    private List<String> effectiveAdKeep() {
+        List<String> out = new ArrayList<>();
+        for (String s : adKeep) if (s != null && !s.trim().isEmpty() && !out.contains(s.trim())) out.add(s.trim());
+        for (String k : new String[]{"text", "image", "video"}) {
+            String s = kitSel(k);
+            if (!s.isEmpty() && !out.contains(s)) out.add(s);
+        }
+        return out;
+    }
+
+    private String normalizeAdScope(String raw) {
+        String s = raw == null ? "" : raw.trim().toLowerCase(Locale.US);
+        if (s.isEmpty() || "all".equals(s) || "全部".equals(s) || "全部网站".equals(s)) return "*";
+        if (s.startsWith("http://") || s.startsWith("https://")) {
+            try { s = new URL(s).getHost().toLowerCase(Locale.US); } catch (Exception ignored) {}
+        }
+        while (s.startsWith(".")) s = s.substring(1);
+        return s.isEmpty() ? "*" : s;
+    }
+
+    private void addAdRuleModel(String sel, String scope, boolean enabled) {
+        String x = sel == null ? "" : sel.trim();
+        if (x.startsWith("@css:")) x = x.substring(5).trim();
+        if (x.isEmpty()) return;
+        String sc = normalizeAdScope(scope);
+        for (AdRule r : adRules) {
+            if (r.sel.equals(x) && r.scope.equals(sc)) { r.enabled = enabled; return; }
+        }
+        adRules.add(new AdRule(x, sc, enabled));
+        adHits.clear();
+    }
+
     private boolean hasAdRules() {
-        return AdBlockManager.hasRules(adSel, adImg, adText);
+        return !effectiveAdSelectors().isEmpty();
     }
 
     private void disableAdBlockInWebView() {
@@ -1440,17 +1561,31 @@ public class MainActivity extends Activity {
             if (toastResult) { disableAdBlockInWebView(); toast("广告拦截已关闭"); }
             return;
         }
-        if (!hasAdRules()) {
+        final List<String> sels = effectiveAdSelectors();
+        if (sels.isEmpty()) {
             disableAdBlockInWebView();
-            if (toastResult) toast("没有设置广告清理规则");
+            adLastDiag = currentHost() + " · 当前网站无生效规则";
+            if (toastResult) toast(adSitePaused() ? "当前网站已暂停广告拦截" : "没有设置广告清理规则");
             return;
         }
+        final List<String> keep = effectiveAdKeep();
         try {
-            webView.evaluateJavascript(AdBlockManager.buildApplyJs(adSel, adImg, adText), value -> {
-                if (!toastResult) return;
-                int n = 0;
-                try { String s = decodeJsString(value); if (s != null && s.matches("\\d+")) n = Integer.parseInt(s); } catch (Exception ignored) {}
-                toast("广告清理已应用：命中 " + n + " 个元素");
+            webView.evaluateJavascript(AdBlockManager.buildApplyJs(sels, keep), value -> {
+                String raw = decodeJsString(value);
+                int total = 0;
+                boolean css = false;
+                try {
+                    JSONObject o = new JSONObject(raw);
+                    total = o.optInt("total", 0);
+                    css = o.optBoolean("css", false);
+                    JSONArray counts = o.optJSONArray("counts");
+                    adHits.clear();
+                    if (counts != null) for (int i = 0; i < counts.length() && i < sels.size(); i++) adHits.put(sels.get(i), counts.optInt(i, 0));
+                } catch (Exception ignored) {}
+                adLastDiag = currentHost() + " · 规则 " + sels.size() + " 条 · 命中 " + total + " 个 · "
+                        + (css ? "CSS+JS" : "JS/白名单保护") + " · "
+                        + android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis());
+                if (toastResult) toast("广告清理已应用：命中 " + total + " 个元素");
             });
         } catch (Exception ignored) {}
     }
@@ -1763,45 +1898,108 @@ public class MainActivity extends Activity {
             saveSettings();
             if (adBlock) applyAdBlockToWebView(false); else disableAdBlockInWebView();
         }));
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setGravity(Gravity.CENTER_VERTICAL);
-        btnRow.setPadding(0, dp(4), 0, dp(2));
-        TextView pickTip = new TextView(this);
-        pickTip.setText("点选广告会进入工作区，可选父级/子级决定清理范围");
-        pickTip.setTextSize(11); pickTip.setTextColor(color(R.color.sub));
-        pickTip.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        btnRow.addView(pickTip);
-        TextView pickBtn = new TextView(this);
-        pickBtn.setText("点选广告");
-        pickBtn.setTextSize(11); pickBtn.setTextColor(color(R.color.white));
-        pickBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
-        pickBtn.setBackgroundResource(R.drawable.bg_panel_button_primary);
-        pickBtn.setOnClickListener(v -> beginAdPick());
-        btnRow.addView(pickBtn);
-        box.addView(btnRow);
-        addAdTextField(box, "删除元素选择器", "每行一个，如 #ad / .banner / iframe[src*=ad]", adSel, 3, v -> adSel = v);
-        addAdTextField(box, "广告图片关键词/域名", "逗号或换行分隔，如 ad / banner / sponsor", adImg, 2, v -> adImg = v);
-        addAdTextField(box, "广告文字关键词", "逗号或换行分隔，如 广告 / 推广 / 下载APP", adText, 2, v -> adText = v);
+        final String host = currentHost();
+        if (!host.isEmpty()) {
+            addSettingRow(box, "当前网站暂停", "只暂停 " + host + "，其他网站不受影响", makeSwitch(adSitePaused(), v -> {
+                if (v) adPausedHosts.add(host); else adPausedHosts.remove(host);
+                saveSettings();
+                if (v) disableAdBlockInWebView(); else applyAdBlockToWebView(false);
+            }));
+        }
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL); row1.setPadding(0, dp(4), 0, dp(2));
+        row1.addView(adActionButton("点选广告", true, () -> beginAdPick()));
+        row1.addView(adActionButton("添加规则", false, () -> showAdRuleDialog(-1)));
+        row1.addView(adActionButton("测试", false, () -> showAdTestDialog()));
+        box.addView(row1);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL); row2.setPadding(0, dp(2), 0, dp(4));
+        row2.addView(adActionButton("常用预设", false, () -> showAdPresets()));
+        row2.addView(adActionButton("导入规则", false, () -> importAdRules()));
+        row2.addView(adActionButton("导出规则", false, () -> exportAdRules()));
+        box.addView(row2);
+
+        TextView diag = new TextView(this);
+        diag.setText("当前页诊断：" + (adLastDiag == null || adLastDiag.isEmpty() ? "尚未应用" : adLastDiag));
+        diag.setTextSize(10); diag.setTextColor(color(R.color.sub));
+        diag.setPadding(0, dp(2), 0, dp(6));
+        box.addView(diag);
+
+        if (adRules.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("还没有规则。可以点「点选广告」、手动添加、选常用预设或导入。");
+            empty.setTextSize(11); empty.setTextColor(color(R.color.sub));
+            empty.setPadding(0, dp(4), 0, dp(6));
+            box.addView(empty);
+        }
+        for (int i = 0; i < adRules.size(); i++) {
+            final int idx = i;
+            final AdRule r = adRules.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(4), 0, dp(4));
+            CheckBox cb = new CheckBox(this);
+            cb.setChecked(r.enabled);
+            cb.setOnCheckedChangeListener((b, v) -> {
+                r.enabled = v;
+                saveSettings();
+                applyAdBlockToWebView(false);
+            });
+            row.addView(cb);
+            TextView tv = new TextView(this);
+            StringBuilder sb = new StringBuilder(r.sel);
+            sb.append("\n").append("*".equals(r.scope) ? "全部网站" : "仅 " + r.scope);
+            Integer hits = adHits.get(r.sel);
+            if (hits != null) sb.append(" · 命中 ").append(hits);
+            tv.setText(sb.toString());
+            tv.setTextSize(11); tv.setTypeface(Typeface.MONOSPACE);
+            tv.setTextColor(color(R.color.txt));
+            tv.setPadding(dp(2), 0, dp(4), 0);
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            tv.setOnClickListener(v -> showAdRuleDialog(idx));
+            row.addView(tv);
+            TextView del = new TextView(this);
+            del.setText("✕");
+            del.setTextSize(12); del.setTextColor(color(R.color.warn));
+            del.setPadding(dp(8), dp(4), dp(4), dp(4));
+            del.setOnClickListener(v -> { adRules.remove(idx); adHits.clear(); saveSettings(); applyAdBlockToWebView(false); showSettings(); });
+            row.addView(del);
+            box.addView(row);
+        }
+        addAdKeepField(box);
         TextView tip = new TextView(this);
-        tip.setText("修改后自动套用当前网页并持续监听新插入的广告；刷新网页会重新套用。点选广告后可在工作区底部「预览」。");
+        tip.setText("规则只支持选择器；作用范围可以是全部网站或指定域名。点选广告默认只加入当前网站。正文/图片/视频选择器会自动加入保留范围，避免误伤。");
         tip.setTextSize(10); tip.setTextColor(color(R.color.sub));
         tip.setPadding(0, dp(2), 0, dp(4));
         box.addView(tip);
     }
 
-    private void addAdTextField(LinearLayout parent, String label, String hint, String value, int maxLines, StrCb cb) {
+    private TextView adActionButton(String text, boolean primary, Runnable r) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextSize(11); t.setTextColor(color(R.color.white));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(4), dp(7), dp(4), dp(7));
+        t.setBackgroundResource(primary ? R.drawable.bg_panel_button_primary : R.drawable.bg_panel_button);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        lp.leftMargin = dp(2); lp.rightMargin = dp(2);
+        t.setLayoutParams(lp);
+        t.setOnClickListener(v -> r.run());
+        return t;
+    }
+
+    private void addAdKeepField(LinearLayout parent) {
         TextView lab = new TextView(this);
-        lab.setText(label + " · " + hint);
+        lab.setText("保留元素选择器（不隐藏） · 每行一个；正文/图片/视频选择器会自动保护");
         lab.setTextSize(10); lab.setTextColor(color(R.color.sub));
-        lab.setPadding(0, dp(6), 0, dp(2));
+        lab.setPadding(0, dp(8), 0, dp(2));
         parent.addView(lab);
         EditText et = new EditText(this);
-        et.setText(value == null ? "" : value);
+        et.setText(TextUtils.join("\n", adKeep));
         et.setTextSize(12); et.setTextColor(color(R.color.txt));
-        et.setHint(hint);
+        et.setHint("例如 #content / .main / article");
         et.setSingleLine(false);
-        et.setMaxLines(maxLines);
+        et.setMaxLines(3);
         et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         et.setBackgroundResource(R.drawable.bg_input);
         et.setPadding(dp(8), dp(6), dp(8), dp(6));
@@ -1809,13 +2007,207 @@ public class MainActivity extends Activity {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(Editable s) {
-                cb.on(s.toString());
+                adKeep.clear();
+                for (String line : s.toString().split("\n")) {
+                    String t = line.trim();
+                    if (!t.isEmpty() && !adKeep.contains(t)) adKeep.add(t);
+                }
                 saveSettings();
                 ui.removeCallbacks(adApplyTask);
                 ui.postDelayed(adApplyTask, 700);
             }
         });
         parent.addView(et);
+    }
+
+    private void showAdRuleDialog(final int index) {
+        final boolean isNew = index < 0 || index >= adRules.size();
+        final AdRule r = isNew ? new AdRule("", currentHost().isEmpty() ? "*" : currentHost(), true) : adRules.get(index);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(12), dp(6), dp(12), dp(2));
+        TextView selLab = new TextView(this);
+        selLab.setText("选择器（每行一个，或用逗号分隔）"); selLab.setTextSize(11); selLab.setTextColor(color(R.color.sub));
+        box.addView(selLab);
+        final EditText selEt = new EditText(this);
+        selEt.setText(r.sel); selEt.setTextSize(12); selEt.setTextColor(color(R.color.txt));
+        selEt.setHint("#ad / .banner / iframe[src*=\"ad\"]");
+        selEt.setSingleLine(false); selEt.setMaxLines(3);
+        selEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        selEt.setBackgroundResource(R.drawable.bg_input);
+        selEt.setPadding(dp(8), dp(6), dp(8), dp(6));
+        box.addView(selEt);
+        TextView scopeLab = new TextView(this);
+        scopeLab.setText("作用网站（* = 全部，或填域名）"); scopeLab.setTextSize(11); scopeLab.setTextColor(color(R.color.sub));
+        scopeLab.setPadding(0, dp(8), 0, 2);
+        box.addView(scopeLab);
+        final EditText scopeEt = new EditText(this);
+        scopeEt.setText(r.scope); scopeEt.setTextSize(12); scopeEt.setTextColor(color(R.color.txt));
+        scopeEt.setSingleLine(true);
+        scopeEt.setHint("* 或 example.com");
+        scopeEt.setBackgroundResource(R.drawable.bg_input);
+        scopeEt.setPadding(dp(8), dp(6), dp(8), dp(6));
+        box.addView(scopeEt);
+        final CheckBox en = new CheckBox(this);
+        en.setText("启用"); en.setChecked(r.enabled); en.setTextColor(color(R.color.txt)); en.setTextSize(12);
+        box.addView(en);
+        new AlertDialog.Builder(this)
+                .setTitle(isNew ? "添加广告规则" : "编辑广告规则")
+                .setView(box)
+                .setPositiveButton("保存", (d, w) -> {
+                    String sel = selEt.getText().toString().trim();
+                    if (sel.isEmpty()) { toast("选择器不能为空"); return; }
+                    String scope = normalizeAdScope(scopeEt.getText().toString());
+                    String[] parts = sel.split("\\n");
+                    if (!isNew) { adRules.remove(index); adHits.clear(); }
+                    for (String p2 : parts) if (!p2.trim().isEmpty()) addAdRuleModel(p2, scope, en.isChecked());
+                    saveSettings();
+                    applyAdBlockToWebView(false);
+                    showSettings();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showAdPresets() {
+        final String[] names = new String[AD_PRESETS.length];
+        for (int i = 0; i < AD_PRESETS.length; i++) names[i] = AD_PRESETS[i][0];
+        final boolean[] checked = new boolean[AD_PRESETS.length];
+        new AlertDialog.Builder(this)
+                .setTitle("常用广告预设（可多选，添加到全部网站）")
+                .setMultiChoiceItems(names, checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton("添加", (d, w) -> {
+                    int n = 0;
+                    for (int i = 0; i < AD_PRESETS.length; i++) if (checked[i]) { addAdRuleModel(AD_PRESETS[i][1], "*", true); n++; }
+                    if (n == 0) return;
+                    saveSettings();
+                    applyAdBlockToWebView(false);
+                    showSettings();
+                    toast("已添加 " + n + " 条预设规则");
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showAdTestDialog() {
+        final EditText et = new EditText(this);
+        et.setTextSize(12); et.setTextColor(color(R.color.txt));
+        et.setHint(".ad / #banner / iframe[src*=\"ad\"]");
+        et.setSingleLine(true);
+        et.setBackgroundResource(R.drawable.bg_input);
+        et.setPadding(dp(8), dp(6), dp(8), dp(6));
+        new AlertDialog.Builder(this)
+                .setTitle("测试广告选择器")
+                .setView(et)
+                .setPositiveButton("测试", (d, w) -> testAdSelector(et.getText().toString().trim()))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void testAdSelector(String sel) {
+        if (sel.isEmpty()) { toast("请填写选择器"); return; }
+        if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
+        try {
+            webView.evaluateJavascript(AdBlockManager.buildTestJs(sel, effectiveAdKeep()), value -> {
+                String raw = decodeJsString(value);
+                String msg;
+                try {
+                    JSONObject o = new JSONObject(raw);
+                    if (!o.optBoolean("ok", false)) msg = "选择器无效：" + o.optString("error", "");
+                    else {
+                        StringBuilder sb = new StringBuilder();
+                        sb.append("命中 ").append(o.optInt("count", 0)).append(" 个元素");
+                        int k = o.optInt("kept", 0);
+                        if (k > 0) sb.append("，白名单/正文保护跳过 ").append(k).append(" 个");
+                        JSONArray samples = o.optJSONArray("samples");
+                        if (samples != null && samples.length() > 0) {
+                            sb.append("\n样例：");
+                            for (int i = 0; i < samples.length(); i++) sb.append("\n ").append(samples.optString(i, ""));
+                        }
+                        msg = sb.toString();
+                    }
+                } catch (Exception e) { msg = "测试失败"; }
+                new AlertDialog.Builder(this).setTitle("测试结果").setMessage(msg).setPositiveButton("知道了", null).show();
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private void exportAdRules() {
+        try {
+            JSONObject root = new JSONObject();
+            JSONArray arr = new JSONArray();
+            for (AdRule r : adRules) {
+                JSONObject o = new JSONObject();
+                o.put("sel", r.sel); o.put("scope", r.scope); o.put("enabled", r.enabled);
+                arr.put(o);
+            }
+            root.put("rules", arr);
+            root.put("keep", new JSONArray(adKeep));
+            final String json = root.toString(2);
+            EditText et = new EditText(this);
+            et.setText(json); et.setTextSize(11); et.setTypeface(Typeface.MONOSPACE); et.setTextColor(color(R.color.txt));
+            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            et.setBackgroundResource(R.drawable.bg_input);
+            et.setPadding(dp(10), dp(10), dp(10), dp(10));
+            et.setTextIsSelectable(true);
+            LinearLayout box = new LinearLayout(this);
+            box.setPadding(dp(14), dp(6), dp(14), 0);
+            box.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)));
+            new AlertDialog.Builder(this).setTitle("导出广告规则")
+                    .setView(box)
+                    .setPositiveButton("复制", (d, w) -> copyText(json))
+                    .setNegativeButton("关闭", null).show();
+        } catch (Exception e) { toast("导出失败：" + e.getMessage()); }
+    }
+
+    private void importAdRules() {
+        final EditText et = new EditText(this);
+        et.setTextSize(11); et.setTypeface(Typeface.MONOSPACE); et.setTextColor(color(R.color.txt));
+        et.setHint("[{\"sel\":\".ad\",\"scope\":\"*\",\"enabled\":true}]");
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        et.setBackgroundResource(R.drawable.bg_input);
+        et.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(14), dp(6), dp(14), 0);
+        box.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)));
+        new AlertDialog.Builder(this).setTitle("导入广告规则")
+                .setView(box)
+                .setPositiveButton("导入", (d, w) -> {
+                    String text = et.getText().toString().trim();
+                    if (text.isEmpty()) { toast("请粘贴规则 JSON"); return; }
+                    int n = 0;
+                    try {
+                        JSONArray arr = null;
+                        JSONArray keep = null;
+                        if (text.startsWith("[")) arr = new JSONArray(text);
+                        else {
+                            JSONObject root = new JSONObject(text);
+                            arr = root.optJSONArray("rules");
+                            keep = root.optJSONArray("keep");
+                        }
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length(); i++) {
+                                JSONObject o = arr.optJSONObject(i);
+                                if (o == null) continue;
+                                String sel = o.optString("sel", "").trim();
+                                if (sel.isEmpty()) continue;
+                                addAdRuleModel(sel, o.optString("scope", "*"), o.optBoolean("enabled", true));
+                                n++;
+                            }
+                        }
+                        if (keep != null) {
+                            for (int i = 0; i < keep.length(); i++) {
+                                String v = keep.optString(i, "").trim();
+                                if (!v.isEmpty() && !adKeep.contains(v)) adKeep.add(v);
+                            }
+                        }
+                        saveSettings();
+                        applyAdBlockToWebView(false);
+                        showSettings();
+                        toast("已导入 " + n + " 条规则");
+                    } catch (Exception e) { toast("导入失败：" + e.getMessage()); }
+                })
+                .setNegativeButton("取消", null).show();
     }
 
     private void addKitExtrasSection(LinearLayout box) {
@@ -2396,7 +2788,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("previewMode", previewMode).putString("fetchMode", fetchMode)
             .putBoolean("interact", interact).putBoolean("allowJump", allowJump)
             .putBoolean("enableJs", enableJs).putBoolean("loadBase", loadBase)
-            .putBoolean("inspectOn", inspectOn).putBoolean("safePick", safePick).putBoolean("adBlock", adBlock).putString("adSel", adSel).putString("adImg", adImg).putString("adText", adText).putString("host", host).putString("port", port)
+            .putBoolean("inspectOn", inspectOn).putBoolean("safePick", safePick).putBoolean("adBlock", adBlock).putString("adRules", saveAdRulesJson()).putString("adKeep", new JSONArray(adKeep).toString()).putString("adPaused", new JSONArray(adPausedHosts).toString()).putString("host", host).putString("port", port)
             .putString("wsPort", wsPort).putBoolean("enabled", enabled).putBoolean("singleUrl", singleUrl)
             .putBoolean("cookieJar", cookieJar).apply();
     }
@@ -2411,9 +2803,18 @@ public class MainActivity extends Activity {
             inspectOn = prefs.getBoolean("inspectOn", true);
             safePick = prefs.getBoolean("safePick", true);
             adBlock = prefs.getBoolean("adBlock", true);
-            adSel = prefs.getString("adSel", "");
-            adImg = prefs.getString("adImg", "");
-            adText = prefs.getString("adText", "");
+            if (prefs.contains("adRules")) loadAdRules(prefs.getString("adRules", ""), "");
+            else loadAdRules("", prefs.getString("adSel", ""));
+            adKeep.clear();
+            try {
+                JSONArray ka = new JSONArray(prefs.getString("adKeep", "[]"));
+                for (int i = 0; i < ka.length(); i++) { String v = ka.optString(i, "").trim(); if (!v.isEmpty()) adKeep.add(v); }
+            } catch (Exception ignored) {}
+            adPausedHosts.clear();
+            try {
+                JSONArray pa = new JSONArray(prefs.getString("adPaused", "[]"));
+                for (int i = 0; i < pa.length(); i++) { String v = pa.optString(i, "").trim().toLowerCase(Locale.US); if (!v.isEmpty()) adPausedHosts.add(v); }
+            } catch (Exception ignored) {}
             host = prefs.getString("host", "127.0.0.1");
             port = prefs.getString("port", "1122");
             wsPort = prefs.getString("wsPort", "");
@@ -2919,13 +3320,11 @@ public class MainActivity extends Activity {
         String sel = String.valueOf(rule == null ? "" : rule).trim();
         if (sel.startsWith("@css:")) sel = sel.substring(5).trim();
         if (sel.isEmpty()) { toast("没有选中有效广告元素"); return; }
-        String cur = adSel == null ? "" : adSel;
-        boolean exists = false;
-        for (String line : cur.split("\n")) if (line.trim().equals(sel)) { exists = true; break; }
-        if (!exists) cur = cur.trim().isEmpty() ? sel : cur.trim() + "\n" + sel;
-        adSel = cur;
+        String host = currentHost();
+        String scope = host.isEmpty() ? "*" : host;
+        addAdRuleModel(sel, scope, true);
         saveSettings();
-        toast("已加入广告清理选择器");
+        toast("已加入广告清理（" + ("*".equals(scope) ? "全部网站" : "仅 " + scope) + "）");
         applyAdBlockToWebView(false);
     }
     private void beginAdPick() {
@@ -3763,11 +4162,11 @@ public class MainActivity extends Activity {
         final String sel = rule.trim();
         if (sel.isEmpty()) { toast("没有可预览的选择器"); return; }
         try {
-            webView.evaluateJavascript(AdBlockManager.buildPreviewJs(sel), value -> {
+            webView.evaluateJavascript(AdBlockManager.buildPreviewJs(sel, effectiveAdKeep()), value -> {
                 int n = 0;
                 try { String s = decodeJsString(value); if (s != null && s.matches("\\d+")) n = Integer.parseInt(s); } catch (Exception ignored) {}
-                if (n > 0) { adPreviewShown = true; toast("预览：已隐藏 " + n + " 个元素；点确认生效，取消恢复"); }
-                else toast("没有命中元素");
+                if (n > 0) { adPreviewShown = true; toast("预览：命中 " + n + " 个元素，已红框高亮；点确认后隐藏"); }
+                else toast("没有命中元素（或在白名单/正文保护范围内）");
             });
         } catch (Exception ignored) {}
     }
