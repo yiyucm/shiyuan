@@ -211,19 +211,7 @@ public class MainActivity extends Activity {
     private String pickReturnPanel = "edit";
     private boolean adBlock = true;
     private boolean adPreviewShown = false;
-    private static final class AdRule {
-        String id = "";
-        String sel = "";
-        String scope = "*";
-        boolean enabled = true;
-        AdRule(String id, String sel, String scope, boolean enabled) {
-            this.id = id == null ? "" : id;
-            this.sel = sel;
-            this.scope = scope;
-            this.enabled = enabled;
-        }
-    }
-    private final List<AdRule> adRules = new ArrayList<>();
+    private final AdRuleStore adRules = new AdRuleStore();
     private final List<String> adKeep = new ArrayList<>();
     private final Set<String> adPausedHosts = new HashSet<>();
     /** 命中数按规则稳定 id 记录；诊断按 host 记录，避免全站/个站同选择器或切换站点时串用。 */
@@ -231,7 +219,6 @@ public class MainActivity extends Activity {
     private String adHitsHost = "";
     private final Map<String, String> adLastDiag = new HashMap<>();
     private String adCategoryTab = "all";
-    private boolean adRulesMigrated = false;
     private int adConfigVersion = 0;
     private int adApplyGen = 0;
     private final Runnable adApplyTask = () -> runScheduledAdApply();
@@ -314,6 +301,13 @@ public class MainActivity extends Activity {
     private final Map<String, TextView> rulePreviewViews = new HashMap<>();
     private final List<Field> rulePreviewFields = new ArrayList<>();
     private int rulePreviewGen = 0;
+    /** 编辑页字段行与滚动位置（增量更新时只替换对应行）。 */
+    private ScrollView fieldsScroll = null;
+    private int editScrollY = 0;
+    private LinearLayout editRoot = null;
+    private LinearLayout editFieldsBox = null;
+    private final Map<String, View> editFieldRows = new HashMap<>();
+    private TextView kitHeaderStatusView = null;
     private ScrollView settingsScroll = null;
     private int settingsScrollY = 0;
     private boolean scrollKit = false;
@@ -906,6 +900,7 @@ public class MainActivity extends Activity {
 
     /** 全屏浏览网页。正在拾取时保留顶部提示条，等待点击元素。 */
     private void showWeb() {
+        rememberEditScroll();
         panel = "web";
         setSplitView(true, false);
         setNavSelected(null);
@@ -930,6 +925,7 @@ public class MainActivity extends Activity {
     }
 
     private void showHome() {
+        rememberEditScroll();
         panel = "home";
         clearPick();
         setSplitView(false, true);
@@ -1013,6 +1009,7 @@ public class MainActivity extends Activity {
         }
         urlInput.setText(u);
         loadUrl(u, true);
+        editScrollY = 0;
         showEdit();
         saveState();
     }
@@ -1045,10 +1042,16 @@ public class MainActivity extends Activity {
     private String[] tabNamesFor(String m) { return "rss".equals(m) ? RSS_TAB_NAMES : BOOK_TAB_NAMES; }
 
     private void showEdit() {
+        if ("edit".equals(panel) && fieldsScroll != null) editScrollY = fieldsScroll.getScrollY();
+        final int restoreY = editScrollY;
         panel = "edit";
         rulePreviewViews.clear();
         rulePreviewFields.clear();
         rulePreviewGen++;
+        editFieldRows.clear();
+        editFieldsBox = null;
+        fieldsScroll = null;
+        kitHeaderStatusView = null;
         clearPick();
         setSplitView(false, true);
         setNavSelected(navBox(navEdit));
@@ -1056,6 +1059,7 @@ public class MainActivity extends Activity {
         LinearLayout rootBox = new LinearLayout(this);
         rootBox.setOrientation(LinearLayout.VERTICAL);
         rootBox.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        editRoot = rootBox;
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -1127,10 +1131,12 @@ public class MainActivity extends Activity {
         rootBox.addView(tabRow);
 
         ScrollView scroll = new ScrollView(this);
+        fieldsScroll = scroll;
         scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         LinearLayout fieldsBox = new LinearLayout(this);
         fieldsBox.setOrientation(LinearLayout.VERTICAL);
         fieldsBox.setPadding(dp(12), dp(4), dp(12), dp(8));
+        editFieldsBox = fieldsBox;
         Field[] fields = fieldsFor(mode, group);
         for (Field f : fields) fieldsBox.addView(makeFieldRow(f));
         if ("rss".equals(mode) && "webview".equals(group)) fieldsBox.addView(buildKitBox());
@@ -1155,7 +1161,10 @@ public class MainActivity extends Activity {
         refreshRulePreviews();
         if (scrollKit) {
             scrollKit = false;
-            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+            if (restoreY > 0) scroll.post(() -> { if (fieldsScroll == scroll) scroll.scrollTo(0, restoreY); });
+            else scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        } else if (restoreY > 0) {
+            scroll.post(() -> { if (fieldsScroll == scroll) scroll.scrollTo(0, restoreY); });
         }
     }
 
@@ -1256,7 +1265,85 @@ public class MainActivity extends Activity {
         line.setBackgroundColor(color(R.color.line));
         line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
         wrap.addView(line);
+        editFieldRows.put(f.key, wrap);
         return wrap;
+    }
+
+    private int rememberEditScroll() {
+        if ("edit".equals(panel) && fieldsScroll != null) editScrollY = fieldsScroll.getScrollY();
+        return editScrollY;
+    }
+
+    private Field editFieldByKey(String key) {
+        if (key == null) return null;
+        for (Field f : fieldsFor(mode, group)) {
+            if (key.equals(f.key)) return f;
+        }
+        return null;
+    }
+
+    private void removeRulePreviewBinding(String key) {
+        if (key == null) return;
+        rulePreviewViews.remove(key);
+        for (int i = rulePreviewFields.size() - 1; i >= 0; i--) {
+            Field f = rulePreviewFields.get(i);
+            if (f != null && key.equals(f.key)) rulePreviewFields.remove(i);
+        }
+    }
+
+    /** 只替换一个字段行（值/预览/点击处理），不重建整个编辑页，保持字段列表滚动位置。 */
+    private boolean refreshEditFieldRow(Field f) {
+        if (f == null || editFieldsBox == null) return false;
+        View old = editFieldRows.get(f.key);
+        if (old == null || old.getParent() != editFieldsBox) return false;
+        final int idx = editFieldsBox.indexOfChild(old);
+        if (idx < 0) return false;
+        final int y = fieldsScroll != null ? fieldsScroll.getScrollY() : editScrollY;
+        editFieldsBox.removeView(old);
+        removeRulePreviewBinding(f.key);
+        View row = makeFieldRow(f);
+        editFieldsBox.addView(row, idx);
+        if (fieldsScroll != null && y > 0) {
+            fieldsScroll.post(() -> { if (fieldsScroll != null) fieldsScroll.scrollTo(0, y); });
+        }
+        return true;
+    }
+
+    private void updateEditFieldRow(String key) {
+        Field f = editFieldByKey(key);
+        if (f == null) return;
+        if (!refreshEditFieldRow(f)) {
+            if ("edit".equals(panel)) showEdit();
+            return;
+        }
+        if (f.key != null && f.key.startsWith("rule")) refreshRulePreviews();
+    }
+
+    /** 从点选审核页返回缓存的编辑页视图（可保持滚动位置与预览绑定），再增量更新对应字段行。 */
+    private boolean returnToEditView() {
+        if (editRoot == null || panelContainer == null) return false;
+        if (editRoot.getParent() != panelContainer) {
+            panelContainer.removeAllViews();
+            panelContainer.addView(editRoot);
+        }
+        panel = "edit";
+        setSplitView(false, true);
+        setNavSelected(navBox(navEdit));
+        banner.setVisibility(View.GONE);
+        syncBridge();
+        final int restoreY = editScrollY;
+        if (fieldsScroll != null) {
+            fieldsScroll.post(() -> { if (fieldsScroll != null) fieldsScroll.scrollTo(0, restoreY); });
+        }
+        return true;
+    }
+
+    private void refreshKitHeaderStatus() {
+        if (kitHeaderStatusView == null) return;
+        String raw = rules().get("header");
+        boolean set = raw != null && !raw.trim().isEmpty();
+        kitHeaderStatusView.setText(set ? "已设置（可重新提取）" : "未设置");
+        kitHeaderStatusView.setTextColor(set ? color(R.color.txt) : 0xFF6D6D6D);
     }
 
     private boolean hasRulePreview(Field f, String rule) {
@@ -1265,8 +1352,8 @@ public class MainActivity extends Activity {
     }
 
     private void refreshRulePreviews() {
-        if (rulePreviewViews.isEmpty() || rulePreviewFields.isEmpty()) return;
         final int gen = ++rulePreviewGen;
+        if (rulePreviewViews.isEmpty() || rulePreviewFields.isEmpty()) return;
         if (currentUrl == null || currentUrl.trim().isEmpty()) {
             for (TextView tv : rulePreviewViews.values()) tv.setText("抓取: 请先打开网页");
             return;
@@ -1343,14 +1430,18 @@ public class MainActivity extends Activity {
         AlertDialog.Builder b = new AlertDialog.Builder(this)
             .setTitle(f.label + " (" + f.key + ")")
             .setView(box)
-            .setPositiveButton("确定", (d, w) -> { rules().put(f.key, et.getText().toString()); saveState(); showEdit(); })
+            .setPositiveButton("确定", (d, w) -> {
+                rules().put(f.key, et.getText().toString());
+                saveState();
+                updateEditFieldRow(f.key);
+            })
             .setNegativeButton("取消", null);
         if ("header".equals(f.kind)) {
             b.setNeutralButton("默认请求头", (d, w) -> {
                 try {
                     JSONObject h = new JSONObject();
                     h.put("User-Agent", DEFAULT_UA);
-                    rules().put(f.key, h.toString()); saveState(); showEdit();
+                    rules().put(f.key, h.toString()); saveState(); updateEditFieldRow(f.key);
                     toast("已填入默认请求头");
                 } catch (Exception ignored) {}
             });
@@ -1494,78 +1585,6 @@ public class MainActivity extends Activity {
         try { return new JSONObject(value); } catch (Exception e) { return null; }
     }
 
-    private String saveAdRulesJson() {
-        JSONArray a = new JSONArray();
-        for (AdRule r : adRules) {
-            if (r == null || r.sel == null || r.sel.trim().isEmpty()) continue;
-            try {
-                JSONObject o = new JSONObject();
-                o.put("id", r.id);
-                o.put("sel", r.sel);
-                o.put("scope", r.scope == null ? "*" : r.scope);
-                o.put("enabled", r.enabled);
-                a.put(o);
-            } catch (Exception ignored) {}
-        }
-        return a.toString();
-    }
-
-    private boolean adRuleIdExists(String id) {
-        if (id == null || id.isEmpty()) return false;
-        for (AdRule r : adRules) if (r != null && id.equals(r.id)) return true;
-        return false;
-    }
-
-    private String newAdRuleId() {
-        String id;
-        do {
-            id = "ar-" + java.util.UUID.randomUUID().toString();
-        } while (adRuleIdExists(id));
-        return id;
-    }
-
-    private int adRuleIndexById(String id) {
-        if (id == null) return -1;
-        for (int i = 0; i < adRules.size(); i++) {
-            AdRule r = adRules.get(i);
-            if (r != null && id.equals(r.id)) return i;
-        }
-        return -1;
-    }
-
-    private void loadAdRules(String json, String legacySel) {
-        adRules.clear();
-        adRulesMigrated = false;
-        Set<String> seenIds = new HashSet<>();
-        try {
-            if (json != null && !json.trim().isEmpty()) {
-                JSONArray a = new JSONArray(json);
-                for (int i = 0; i < a.length(); i++) {
-                    JSONObject o = a.optJSONObject(i);
-                    if (o == null) continue;
-                    String sel = o.optString("sel", "").trim();
-                    if (sel.isEmpty()) continue;
-                    String id = o.optString("id", "").trim();
-                    if (id.isEmpty() || !seenIds.add(id)) {
-                        id = newAdRuleId();
-                        seenIds.add(id);
-                        adRulesMigrated = true;
-                    }
-                    adRules.add(new AdRule(id, sel, normalizeAdScope(o.optString("scope", "*")), o.optBoolean("enabled", true)));
-                }
-            }
-        } catch (Exception ignored) {}
-        if (adRules.isEmpty() && legacySel != null) {
-            for (String line : legacySel.split("\n")) {
-                String t = line.trim();
-                if (!t.isEmpty()) {
-                    adRules.add(new AdRule(newAdRuleId(), t, "*", true));
-                    adRulesMigrated = true;
-                }
-            }
-        }
-    }
-
     private String currentHost() {
         String u = currentUrl == null ? "" : currentUrl;
         return hostOf(u).toLowerCase(Locale.US);
@@ -1576,27 +1595,8 @@ public class MainActivity extends Activity {
         return !h.isEmpty() && adPausedHosts.contains(h);
     }
 
-    private boolean adScopeMatches(String scope, String host) {
-        String s = scope == null ? "" : scope.trim().toLowerCase(Locale.US);
-        if (s.isEmpty() || "*".equals(s) || "all".equals(s)) return true;
-        String h = host == null ? "" : host.trim().toLowerCase(Locale.US);
-        if (h.isEmpty()) return false;
-        if (s.startsWith("*.")) s = s.substring(2);
-        if (s.startsWith(".")) s = s.substring(1);
-        return h.equals(s) || h.endsWith("." + s);
-    }
-
-    private List<AdRule> effectiveAdRules() {
-        List<AdRule> out = new ArrayList<>();
-        if (!adBlock || adSitePaused()) return out;
-        String host = currentHost();
-        for (AdRule r : adRules) {
-            if (r == null || r.id == null || r.id.isEmpty()) continue;
-            if (!r.enabled || r.sel == null || r.sel.trim().isEmpty()) continue;
-            if (!adScopeMatches(r.scope, host)) continue;
-            out.add(r);
-        }
-        return out;
+    private List<AdRuleStore.Rule> effectiveAdRules() {
+        return adRules.effective(adBlock, adSitePaused(), currentHost());
     }
 
     private List<String> effectiveAdKeep() {
@@ -1607,39 +1607,6 @@ public class MainActivity extends Activity {
             if (!s.isEmpty() && !out.contains(s)) out.add(s);
         }
         return out;
-    }
-
-    private String normalizeAdScope(String raw) {
-        String s = raw == null ? "" : raw.trim().toLowerCase(Locale.US);
-        if (s.isEmpty() || "all".equals(s) || "全部".equals(s) || "全部网站".equals(s)) return "*";
-        if (s.startsWith("http://") || s.startsWith("https://")) {
-            try { s = new URL(s).getHost().toLowerCase(Locale.US); } catch (Exception ignored) {}
-        }
-        while (s.startsWith(".")) s = s.substring(1);
-        return s.isEmpty() ? "*" : s;
-    }
-
-    private AdRule addAdRuleModel(String sel, String scope, boolean enabled) {
-        return addAdRuleModel(sel, scope, enabled, null);
-    }
-
-    private AdRule addAdRuleModel(String sel, String scope, boolean enabled, String preferredId) {
-        String x = sel == null ? "" : sel.trim();
-        if (x.startsWith("@css:")) x = x.substring(5).trim();
-        if (x.isEmpty()) return null;
-        String sc = normalizeAdScope(scope);
-        for (AdRule r : adRules) {
-            if (r != null && x.equals(r.sel) && sc.equals(r.scope)) { r.enabled = enabled; return r; }
-        }
-        String id = preferredId == null ? "" : preferredId.trim();
-        if (id.isEmpty() || adRuleIdExists(id)) id = newAdRuleId();
-        AdRule added = new AdRule(id, x, sc, enabled);
-        adRules.add(added);
-        return added;
-    }
-
-    private boolean hasAdRules() {
-        return !effectiveAdRules().isEmpty();
     }
 
     private void disableAdBlockInWebView() {
@@ -1679,7 +1646,7 @@ public class MainActivity extends Activity {
         adDiagView.setText("当前页诊断：" + (d.isEmpty() ? "尚未应用" : d));
     }
 
-    private String adRuleRowLabel(AdRule r) {
+    private String adRuleRowLabel(AdRuleStore.Rule r) {
         StringBuilder sb = new StringBuilder(r.sel == null ? "" : r.sel);
         sb.append("\n").append("*".equals(r.scope) ? "全部网站" : "仅 " + r.scope);
         Integer hits = null;
@@ -1691,10 +1658,10 @@ public class MainActivity extends Activity {
     private void updateAdRuleHitViews() {
         if (adRuleViews.isEmpty()) return;
         Map<String, TextView> views = new HashMap<>(adRuleViews);
-        Map<String, AdRule> byId = new HashMap<>();
-        for (AdRule r : adRules) if (r != null) byId.put(r.id, r);
+        Map<String, AdRuleStore.Rule> byId = new HashMap<>();
+        for (AdRuleStore.Rule r : adRules.rules()) if (r != null) byId.put(r.id, r);
         for (Map.Entry<String, TextView> e : views.entrySet()) {
-            AdRule r = byId.get(e.getKey());
+            AdRuleStore.Rule r = byId.get(e.getKey());
             TextView tv = e.getValue();
             if (r != null && tv != null) tv.setText(adRuleRowLabel(r));
         }
@@ -1711,7 +1678,7 @@ public class MainActivity extends Activity {
             if (applyTab != null) applyTab.adAppliedKey = applyKey;
             return;
         }
-        final List<AdRule> activeRules = effectiveAdRules();
+        final List<AdRuleStore.Rule> activeRules = effectiveAdRules();
         if (activeRules.isEmpty()) {
             disableAdBlockInWebView();
             adHits.clear();
@@ -1725,7 +1692,7 @@ public class MainActivity extends Activity {
         final List<String> sels = new ArrayList<>();
         final List<String> ruleIds = new ArrayList<>();
         final List<Integer> ruleSelIdx = new ArrayList<>();
-        for (AdRule r : activeRules) {
+        for (AdRuleStore.Rule r : activeRules) {
             int idx = sels.indexOf(r.sel);
             if (idx < 0) { idx = sels.size(); sels.add(r.sel); }
             ruleIds.add(r.id);
@@ -1893,44 +1860,9 @@ public class MainActivity extends Activity {
     }
 
     private void showSelfCheckDialog(List<JSONObject> results, List<String> errors) {
-        StringBuilder sb = new StringBuilder();
         boolean image = kitHasType("image"), text = kitHasType("text"), video = kitHasType("video");
-        int total = 0;
-        if (results.isEmpty()) sb.append("没有拿到页面结果。\n");
-        for (int i = 0; i < results.size(); i++) {
-            JSONObject r = results.get(i);
-            int pg = r.optInt("page", i + 1);
-            sb.append("第 ").append(pg).append(" 页：");
-            List<String> parts = new ArrayList<>();
-            if (image) parts.add("图片 " + r.optInt("images"));
-            if (text) parts.add("文字 " + r.optInt("textLen") + " 字");
-            if (video) {
-                String vp = "视频 " + r.optInt("videos");
-                if (r.optInt("episodes") > 0) vp += " · 选集 " + r.optInt("episodes");
-                parts.add(vp);
-            }
-            String tag = r.optString("tag", "");
-            if (!tag.isEmpty()) parts.add("标题 " + tag);
-            sb.append(TextUtils.join(" · ", parts));
-            if (image && r.optInt("images") == 0) sb.append("  ⚠ 图片 0");
-            if (text && r.optInt("textLen") == 0) sb.append("  ⚠ 文字 0");
-            if (video && r.optInt("videos") == 0) sb.append("  ⚠ 视频 0");
-            sb.append("\n");
-            if (i == 0) {
-                total = r.optInt("total", 0);
-                sb.append("  总页数：").append(total > 0 ? String.valueOf(total) : "未识别");
-                String next = r.optString("next", "");
-                if (!next.isEmpty()) sb.append(" · 下一页：").append(next);
-                sb.append("\n");
-            }
-            if (text && r.optInt("textLen") > 0) {
-                String sample = r.optString("textSample", "");
-                if (!sample.isEmpty()) sb.append("  文字样例：").append(sample).append("\n");
-            }
-        }
-        for (String e : errors) sb.append(e).append("\n");
-        if (results.size() < 2 && !kitSel("page").isEmpty()) sb.append("提示：只测到 1 页，可能下一页未识别或已到末页。\n");
-        new AlertDialog.Builder(this).setTitle("多页自检（最多 3 页）").setMessage(sb.toString().trim())
+        String msg = SelfCheckReport.format(results, errors, image, text, video, !kitSel("page").isEmpty());
+        new AlertDialog.Builder(this).setTitle("多页自检（最多 3 页）").setMessage(msg)
                 .setPositiveButton("关闭", null).show();
     }
 
@@ -2262,8 +2194,8 @@ public class MainActivity extends Activity {
         final String[] cats = {"all", "other", "here"};
         final String[] labels = {"全站", "个站", "本站"};
         final int[] counts = new int[cats.length];
-        for (AdRule r : adRules) {
-            String c = adCategoryOf(r, host);
+        for (AdRuleStore.Rule r : adRules.rules()) {
+            String c = AdRuleStore.categoryOf(r, host);
             for (int i = 0; i < cats.length; i++) if (cats[i].equals(c)) counts[i]++;
         }
         if (adCategoryTab == null) adCategoryTab = "all";
@@ -2295,8 +2227,8 @@ public class MainActivity extends Activity {
 
         final String curCat = adCategoryTab;
         final String curLabel = "all".equals(curCat) ? "全站" : "other".equals(curCat) ? "个站" : "本站";
-        final List<AdRule> selectedRules = new ArrayList<>();
-        for (AdRule r : adRules) if (curCat.equals(adCategoryOf(r, host))) selectedRules.add(r);
+        final List<AdRuleStore.Rule> selectedRules = new ArrayList<>();
+        for (AdRuleStore.Rule r : adRules.rules()) if (curCat.equals(AdRuleStore.categoryOf(r, host))) selectedRules.add(r);
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -2336,8 +2268,8 @@ public class MainActivity extends Activity {
             listBox.addView(empty);
         } else {
             for (int i = 0; i < adRules.size(); i++) {
-                AdRule r = adRules.get(i);
-                if (curCat.equals(adCategoryOf(r, host))) addAdRuleRow(listBox, i);
+                AdRuleStore.Rule r = adRules.get(i);
+                if (curCat.equals(AdRuleStore.categoryOf(r, host))) addAdRuleRow(listBox, i);
             }
         }
         hostBox.addView(sv);
@@ -2348,19 +2280,12 @@ public class MainActivity extends Activity {
         });
     }
 
-    private String adCategoryOf(AdRule r, String host) {
-        if (r == null) return "other";
-        if ("*".equals(r.scope)) return "all";
-        if (host != null && !host.isEmpty() && adScopeMatches(r.scope, host)) return "here";
-        return "other";
-    }
-
-    private void confirmClearAdCategory(final String label, final List<AdRule> list) {
+    private void confirmClearAdCategory(final String label, final List<AdRuleStore.Rule> list) {
         new AlertDialog.Builder(this)
                 .setTitle("删除「" + label + "」全部规则？")
                 .setMessage("将删除 " + list.size() + " 条规则，此操作不可撤销。")
                 .setPositiveButton("删除", (d, w) -> {
-                    for (AdRule r : list) if (r != null) adHits.remove(r.id);
+                    for (AdRuleStore.Rule r : list) if (r != null) adHits.remove(r.id);
                     adRules.removeAll(list);
                     saveSettings();
                     applyAdBlockToWebView(false);
@@ -2371,7 +2296,7 @@ public class MainActivity extends Activity {
     }
 
     private void addAdRuleRow(LinearLayout container, final int idx) {
-        final AdRule r = adRules.get(idx);
+        final AdRuleStore.Rule r = adRules.get(idx);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -2391,7 +2316,7 @@ public class MainActivity extends Activity {
         tv.setPadding(dp(2), 0, dp(4), 0);
         tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         tv.setOnClickListener(v -> {
-            int at = adRuleIndexById(r.id);
+            int at = adRules.indexOfId(r.id);
             if (at >= 0) showAdRuleDialog(at);
         });
         adRuleViews.put(r.id, tv);
@@ -2401,9 +2326,7 @@ public class MainActivity extends Activity {
         del.setTextSize(12); del.setTextColor(color(R.color.warn));
         del.setPadding(dp(8), dp(4), dp(4), dp(4));
         del.setOnClickListener(v -> {
-            int at = adRuleIndexById(r.id);
-            if (at < 0) return;
-            AdRule gone = adRules.remove(at);
+            AdRuleStore.Rule gone = adRules.removeById(r.id);
             if (gone != null) adHits.remove(gone.id);
             saveSettings();
             applyAdBlockToWebView(false);
@@ -2461,7 +2384,7 @@ public class MainActivity extends Activity {
 
     private void showAdRuleDialog(final int index) {
         final boolean isNew = index < 0 || index >= adRules.size();
-        final AdRule r = isNew ? new AdRule("", "", currentHost().isEmpty() ? "*" : currentHost(), true) : adRules.get(index);
+        final AdRuleStore.Rule r = isNew ? new AdRuleStore.Rule("", "", currentHost().isEmpty() ? "*" : currentHost(), true) : adRules.get(index);
         final String editId = r.id;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2497,20 +2420,17 @@ public class MainActivity extends Activity {
                 .setPositiveButton("保存", (d, w) -> {
                     String sel = selEt.getText().toString().trim();
                     if (sel.isEmpty()) { toast("选择器不能为空"); return; }
-                    String scope = normalizeAdScope(scopeEt.getText().toString());
+                    String scope = AdRuleStore.normalizeScope(scopeEt.getText().toString());
                     String[] parts = sel.split("\\n");
                     String preferredId = null;
                     if (!isNew) {
-                        int at = adRuleIndexById(editId);
-                        if (at >= 0) {
-                            AdRule old = adRules.remove(at);
-                            if (old != null) { preferredId = old.id; adHits.remove(old.id); }
-                        }
+                        AdRuleStore.Rule old = adRules.removeById(editId);
+                        if (old != null) { preferredId = old.id; adHits.remove(old.id); }
                     }
                     boolean first = true;
                     for (String p2 : parts) {
                         if (p2.trim().isEmpty()) continue;
-                        addAdRuleModel(p2, scope, en.isChecked(), first ? preferredId : null);
+                        adRules.add(p2, scope, en.isChecked(), first ? preferredId : null);
                         first = false;
                     }
                     saveSettings();
@@ -2530,7 +2450,7 @@ public class MainActivity extends Activity {
                 .setMultiChoiceItems(names, checked, (d, which, isChecked) -> checked[which] = isChecked)
                 .setPositiveButton("添加", (d, w) -> {
                     int n = 0;
-                    for (int i = 0; i < AD_PRESETS.length; i++) if (checked[i]) { addAdRuleModel(AD_PRESETS[i][1], "*", true); n++; }
+                    for (int i = 0; i < AD_PRESETS.length; i++) if (checked[i]) { adRules.add(AD_PRESETS[i][1], "*", true); n++; }
                     if (n == 0) return;
                     saveSettings();
                     applyAdBlockToWebView(false);
@@ -2586,15 +2506,7 @@ public class MainActivity extends Activity {
 
     private void exportAdRules() {
         try {
-            JSONObject root = new JSONObject();
-            JSONArray arr = new JSONArray();
-            for (AdRule r : adRules) {
-                JSONObject o = new JSONObject();
-                o.put("id", r.id); o.put("sel", r.sel); o.put("scope", r.scope); o.put("enabled", r.enabled);
-                arr.put(o);
-            }
-            root.put("rules", arr);
-            root.put("keep", new JSONArray(adKeep));
+            JSONObject root = adRules.exportObject(adKeep);
             final String json = root.toString(2);
             EditText et = new EditText(this);
             et.setText(json); et.setTextSize(11); et.setTypeface(Typeface.MONOSPACE); et.setTextColor(color(R.color.txt));
@@ -2627,33 +2539,9 @@ public class MainActivity extends Activity {
                 .setPositiveButton("导入", (d, w) -> {
                     String text = et.getText().toString().trim();
                     if (text.isEmpty()) { toast("请粘贴规则 JSON"); return; }
-                    int n = 0;
                     try {
-                        JSONArray arr = null;
-                        JSONArray keep = null;
-                        if (text.startsWith("[")) arr = new JSONArray(text);
-                        else {
-                            JSONObject root = new JSONObject(text);
-                            arr = root.optJSONArray("rules");
-                            keep = root.optJSONArray("keep");
-                        }
-                        if (arr != null) {
-                            for (int i = 0; i < arr.length(); i++) {
-                                JSONObject o = arr.optJSONObject(i);
-                                if (o == null) continue;
-                                String sel = o.optString("sel", "").trim();
-                                if (sel.isEmpty()) continue;
-                                addAdRuleModel(sel, o.optString("scope", "*"), o.optBoolean("enabled", true), o.optString("id", ""));
-                                n++;
-                            }
-                        }
-                        if (keep != null) {
-                            for (int i = 0; i < keep.length(); i++) {
-                                String v = keep.optString(i, "").trim();
-                                if (!v.isEmpty() && !adKeep.contains(v)) adKeep.add(v);
-                            }
-                            syncAdKeepField();
-                        }
+                        int n = adRules.importJson(text, adKeep);
+                        syncAdKeepField();
                         saveSettings();
                         applyAdBlockToWebView(false);
                         refreshAdRulesSection();
@@ -2778,6 +2666,7 @@ public class MainActivity extends Activity {
         hdrVal.setTextColor(hdrSet ? color(R.color.txt) : 0xFF6D6D6D);
         hdrVal.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         hdrRow.addView(hdrVal);
+        kitHeaderStatusView = hdrVal;
         TextView hdrExtract = new TextView(this);
         hdrExtract.setText("提取");
         hdrExtract.setTextSize(11);
@@ -2969,6 +2858,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSettings() {
+        rememberEditScroll();
         if (settingsScroll != null) settingsScrollY = settingsScroll.getScrollY();
         panel = "settings";
         clearPick();
@@ -3211,6 +3101,7 @@ public class MainActivity extends Activity {
                 currentUrl = u;
                 loadUrl(u, true);
             }
+            editScrollY = 0;
             showEdit();
             saveState();
             toast("已导入 " + (isBook ? "书源" : "订阅源"));
@@ -3255,7 +3146,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("previewMode", previewMode).putString("fetchMode", fetchMode)
             .putBoolean("interact", interact).putBoolean("allowJump", allowJump)
             .putBoolean("enableJs", enableJs).putBoolean("loadBase", loadBase)
-            .putBoolean("inspectOn", inspectOn).putBoolean("safePick", safePick).putBoolean("adBlock", adBlock).putString("adRules", saveAdRulesJson()).putString("adKeep", new JSONArray(adKeep).toString()).putString("adPaused", new JSONArray(adPausedHosts).toString()).putString("host", host).putString("port", port)
+            .putBoolean("inspectOn", inspectOn).putBoolean("safePick", safePick).putBoolean("adBlock", adBlock).putString("adRules", adRules.toJson()).putString("adKeep", new JSONArray(adKeep).toString()).putString("adPaused", new JSONArray(adPausedHosts).toString()).putString("host", host).putString("port", port)
             .putString("wsPort", wsPort).putBoolean("enabled", enabled).putBoolean("singleUrl", singleUrl)
             .putBoolean("cookieJar", cookieJar).apply();
     }
@@ -3270,11 +3161,13 @@ public class MainActivity extends Activity {
             inspectOn = prefs.getBoolean("inspectOn", true);
             safePick = prefs.getBoolean("safePick", true);
             adBlock = prefs.getBoolean("adBlock", true);
-            if (prefs.contains("adRules")) loadAdRules(prefs.getString("adRules", ""), "");
-            else loadAdRules("", prefs.getString("adSel", ""));
-            if (adRulesMigrated) {
-                adRulesMigrated = false;
-                prefs.edit().putString("adRules", saveAdRulesJson()).apply();
+            boolean adRulesMigrated = prefs.contains("adRules")
+                    ? adRules.load(prefs.getString("adRules", ""), "")
+                    : adRules.load("", prefs.getString("adSel", ""));
+            if (adRulesMigrated || prefs.contains("adSel") || prefs.contains("adImg") || prefs.contains("adText")) {
+                android.content.SharedPreferences.Editor ae = prefs.edit();
+                if (adRulesMigrated) ae.putString("adRules", adRules.toJson());
+                ae.remove("adSel").remove("adImg").remove("adText").apply();
             }
             adKeep.clear();
             try {
@@ -3553,7 +3446,8 @@ public class MainActivity extends Activity {
         }
         rules().put("header", out.toString());
         saveState();
-        showEdit();
+        updateEditFieldRow("header");
+        refreshKitHeaderStatus();
         toast("已提取网页请求头：" + out.length() + " 项"
                 + (withOptional ? "（含所选附加头）" : "（仅公共头）"));
     }
@@ -3793,7 +3687,7 @@ public class MainActivity extends Activity {
         if (sel.isEmpty()) { toast("没有选中有效广告元素"); return; }
         String host = currentHost();
         String scope = host.isEmpty() ? "*" : host;
-        addAdRuleModel(sel, scope, true);
+        adRules.add(sel, scope, true);
         saveSettings();
         toast("已加入广告清理（" + ("*".equals(scope) ? "全部网站" : "仅 " + scope) + "）");
         applyAdBlockToWebView(false);
@@ -4687,10 +4581,15 @@ public class MainActivity extends Activity {
             return;
         }
         final String doneLabel = pendingLabel == null ? key : pendingLabel;
+        final String retPanel = pickReturnPanel;
         rules().put(key, rule);
         clearPick();
         saveState();
-        showEdit();
+        if ("edit".equals(retPanel) && returnToEditView()) {
+            updateEditFieldRow(key);
+        } else {
+            showEdit();
+        }
         toast("已回填 " + doneLabel);
     }
 
@@ -4708,6 +4607,7 @@ public class MainActivity extends Activity {
     }
 
     private void showDebug() {
+        rememberEditScroll();
         panel = "debug";
         if (debugType == null) debugType = mode;
         clearPick();

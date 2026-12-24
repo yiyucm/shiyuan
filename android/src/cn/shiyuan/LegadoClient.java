@@ -19,6 +19,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -34,6 +37,20 @@ public final class LegadoClient {
     /** 未指定超时时的默认连接 / 读取超时。 */
     public static final int DEFAULT_TIMEOUT_MS = 12000;
     private static final int MAX_BODY_BYTES = 16 * 1024 * 1024;
+    /**
+     * GET 最大并发数。Legado Web 服务的只读接口可并行，但限制并发，
+     * 避免调试 / 列表 / 推送同时发起太多只读请求压垮同机服务。
+     */
+    private static final int MAX_CONCURRENT_GETS = 3;
+    /**
+     * 读写锁：GET（只读）共享读锁可并发；POST（写入）独占写锁串行。
+     * 使用公平锁，避免持续不断的 GET 饿死排队的 POST。
+     */
+    private static final ReentrantReadWriteLock IO_LOCK =
+            new ReentrantReadWriteLock(true);
+    /** GET 并发信号量（公平），与读锁配合把只读并发限制在 MAX_CONCURRENT_GETS。 */
+    private static final Semaphore GET_PERMITS =
+            new Semaphore(MAX_CONCURRENT_GETS, true);
 
     private LegadoClient() {
     }
@@ -387,7 +404,42 @@ public final class LegadoClient {
         return false;
     }
 
-    private static synchronized HttpResult request(String base, String path, String jsonBody, int timeoutMs) {
+    /**
+     * 统一请求入口，按用途加锁：
+     *
+     * <ul>
+     *   <li>GET（只读）先取 GET 信号量再取读锁：最多 3 个 GET 同时进行，
+     *       彼此可重叠，不阻塞其他 GET；</li>
+     *   <li>POST（写入）取独占写锁：同一时刻只有一个 POST 进行，且不会与任何
+     *       GET 重叠。强一致的互斥保证读写不互相踩；</li>
+     *   <li>pushSource 按端点顺序逐个调用 POST，循环本身保持串行顺序。</li>
+     * </ul>
+     *
+     * <p>加锁顺序固定（GET：信号量 → 读锁；POST：写锁），且两者互不反向等待，
+     * 不会死锁。锁均为不可中断获取，与原先 {@code synchronized} 的语义一致。</p>
+     */
+    private static HttpResult request(String base, String path, String jsonBody, int timeoutMs) {
+        if (jsonBody == null) {
+            GET_PERMITS.acquireUninterruptibly();
+            Lock readLock = IO_LOCK.readLock();
+            readLock.lock();
+            try {
+                return execute(base, path, null, timeoutMs);
+            } finally {
+                readLock.unlock();
+                GET_PERMITS.release();
+            }
+        }
+        Lock writeLock = IO_LOCK.writeLock();
+        writeLock.lock();
+        try {
+            return execute(base, path, jsonBody, timeoutMs);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    private static HttpResult execute(String base, String path, String jsonBody, int timeoutMs) {
         HttpResult r = new HttpResult();
         int timeout = timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
         HttpURLConnection conn = null;

@@ -27,7 +27,7 @@
 
 ## 安装
 
-最新 APK：`android/releases/拾源-2.4.34-广告性能重构.apk`。
+最新 APK：`android/releases/拾源-2.4.35-结构收尾.apk`。
 
 包名 `cn.shiyuan`。如果之前安装过签名不同的版本，请先卸载再安装。
 
@@ -66,7 +66,8 @@ npm test
 
 - `node test_bridge.js`：点选/自动候选、正文规则生成与按类型裁剪、自检、iframe `player_aaaa`（encrypt 0/1/2）、固定视频地址、纯文字/纯视频规则执行、安全点选与广告点选、源码清理与构建脚本静态检查。
 - `node test_adblock.js`：从 `AdBlockManager.java` 抽取注入脚本，验证 keep 白名单（apply/preview/test 共用）、广告选择器清理与 CSS 兜底、预览高亮/清除、关闭恢复。
-- 覆盖边界：Android 原生设置页与 `MainActivity` 的广告规则 UI（编辑/导入导出/局部刷新等）属于 Java/UI 逻辑，不在 Node JS 测试范围内。
+- `bash test_legado_concurrency.sh`：本地 HttpServer 验证 LegadoClient 的 GET 并发与限流、POST 串行、读写互斥与 pushSource 端点顺序（纯 Java，不依赖 Android）。
+- 覆盖边界：Android 原生设置页与 `MainActivity` 的广告规则 UI（编辑/导入导出/局部刷新等）属于 Java/UI 逻辑，不在 Node JS 测试范围内；`AdRuleStore`/`SelfCheckReport` 为纯 Java 模块，可单独做逻辑测试。
 
 ## 目录
 
