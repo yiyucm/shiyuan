@@ -292,6 +292,8 @@ public class MainActivity extends Activity {
     private final List<Field> rulePreviewFields = new ArrayList<>();
     private int rulePreviewGen = 0;
     private ScrollView fieldsScroll = null;
+    private ScrollView settingsScroll = null;
+    private int settingsScrollY = 0;
     private boolean scrollKit = false;
 
     private static final class NavItem {
@@ -2651,6 +2653,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSettings() {
+        if ("settings".equals(panel) && settingsScroll != null) settingsScrollY = settingsScroll.getScrollY();
         panel = "settings";
         clearPick();
         setSplitView(false, true);
@@ -2675,6 +2678,7 @@ public class MainActivity extends Activity {
         head.addView(title);
         rootBox.addView(head);
         ScrollView scroll = new ScrollView(this);
+        settingsScroll = scroll;
         scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2709,6 +2713,8 @@ public class MainActivity extends Activity {
         scroll.addView(box);
         rootBox.addView(scroll);
         panelContainer.addView(rootBox);
+        final int restoreY = settingsScrollY;
+        scroll.post(() -> { if (settingsScroll == scroll && restoreY > 0) scroll.scrollTo(0, restoreY); });
     }
 
     private void addSection(LinearLayout parent, String text) {

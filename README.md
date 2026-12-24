@@ -27,7 +27,7 @@
 
 ## 安装
 
-最新 APK：`android/releases/拾源-2.4.32-规则框修复.apk`。
+最新 APK：`android/releases/拾源-2.4.33-设置滚动保持.apk`。
 
 包名 `cn.shiyuan`。如果之前安装过签名不同的版本，请先卸载再安装。
 
