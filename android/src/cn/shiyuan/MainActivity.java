@@ -534,6 +534,9 @@ public class MainActivity extends Activity {
                     setStatus("加载中…");
                 }
             }
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                if (view == webView && adBlock && hasAdRules()) applyAdBlockToWebView(false);
+            }
             @Override public void onPageFinished(WebView view, String url) {
                 WebTab tab = tabFor(view);
                 if (tab == null) return;
@@ -674,6 +677,7 @@ public class MainActivity extends Activity {
         if (tab.status != null && !tab.status.isEmpty()) setStatus(tab.status);
         resetBridgeState();
         if (prepareBridge && !tab.loading) injectBridge();
+        if (!tab.loading && adBlock && hasAdRules()) applyAdBlockToWebView(false);
     }
     private WebTab createTabAfterCurrent() {
         while (tabs.size() > tabIndex + 1) {
