@@ -1,0 +1,12 @@
+{
+  "name": "shiyuan-image-ui",
+  "private": true,
+  "description": "Build scripts for ShiYuan WebView bridge assets",
+  "scripts": {
+    "build": "node build_kit.js && node build_pick.js"
+  },
+  "devDependencies": {
+    "terser": "^5.31.0",
+    "csso": "^5.0.5"
+  }
+}

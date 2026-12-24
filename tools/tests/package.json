@@ -1,0 +1,6 @@
+{
+  "name": "shiyuan-tests",
+  "private": true,
+  "scripts": { "test": "node test_bridge.js" },
+  "devDependencies": { "jsdom": "^24.0.0" }
+}

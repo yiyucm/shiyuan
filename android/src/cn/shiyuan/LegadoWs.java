@@ -84,14 +84,6 @@ public final class LegadoWs {
             closeQuietly(s);
         }
 
-        public String getStatus() {
-            return status;
-        }
-
-        public String getError() {
-            return error;
-        }
-
         private boolean transition(String st, String err) {
             synchronized (lock) {
                 if (terminated || stopped) {

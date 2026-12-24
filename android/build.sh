@@ -6,19 +6,20 @@ if [ -z "${KS_PASS:-}" ]; then
   exit 1
 fi
 python3 tools/check_layout_types.py
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64
+export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-arm64}"
 export PATH="$JAVA_HOME/bin:$PATH"
-AAPT_JAR=/usr/lib/android-sdk/platforms/android-23/android.jar
-COMPILE_JAR=/opt/android-sdk/platforms/android-35/android.jar
-BT=/usr/lib/android-sdk/build-tools/29.0.3
-D8_JAR=/opt/android-sdk/build-tools/35.0.0/lib/d8.jar
-APKSIGNER_JAR=/opt/android-sdk/build-tools/35.0.0/lib/apksigner.jar
+AAPT_JAR="${AAPT_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}"
+COMPILE_JAR="${COMPILE_JAR:-/opt/android-sdk/platforms/android-35/android.jar}"
+BT="${BUILD_TOOLS:-/usr/lib/android-sdk/build-tools/29.0.3}"
+D8_JAR="${D8_JAR:-/opt/android-sdk/build-tools/35.0.0/lib/d8.jar}"
+APKSIGNER_JAR="${APKSIGNER_JAR:-/opt/android-sdk/build-tools/35.0.0/lib/apksigner.jar}"
 OUT=build
 rm -rf "$OUT"
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$AAPT_JAR" --manifest AndroidManifest.xml --java "$OUT/gen" -A assets "$OUT/res.zip"
-javac -source 8 -target 8 -encoding UTF-8 -bootclasspath "$COMPILE_JAR:/opt/android-sdk/build-tools/35.0.0/core-lambda-stubs.jar" -d "$OUT/classes" $(find src "$OUT/gen" -name '*.java')
+LAMBDA_STUBS="${LAMBDA_STUBS:-/opt/android-sdk/build-tools/35.0.0/core-lambda-stubs.jar}"
+javac -source 8 -target 8 -encoding UTF-8 -bootclasspath "$COMPILE_JAR:$LAMBDA_STUBS" -d "$OUT/classes" $(find src "$OUT/gen" -name '*.java')
 "$JAVA_HOME/bin/java" -cp "$D8_JAR" com.android.tools.r8.D8 --release --lib "$COMPILE_JAR" --min-api 24 --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
 python3 - "$OUT" <<'PY'
 import sys, zipfile, os

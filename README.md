@@ -26,7 +26,7 @@
 
 ## 安装
 
-最新 APK：`android/releases/拾源-2.4.24-广告预览位置.apk`。
+最新 APK：`android/releases/拾源-2.4.25-优化清理.apk`。
 
 包名 `cn.shiyuan`。如果之前安装过签名不同的版本，请先卸载再安装。
 
@@ -41,6 +41,18 @@ KS_PASS=你的签名密码 ./build.sh
 
 构建输出：`build/拾源-2.0.apk`。签名密钥和密码不包含在仓库中。
 
+构建脚本的 SDK 路径可通过环境变量覆盖：`JAVA_HOME`、`AAPT_JAR`、`COMPILE_JAR`、`BUILD_TOOLS`、`D8_JAR`、`APKSIGNER_JAR`、`LAMBDA_STUBS`。
+
+前端桥接脚本源码在 `tools/image-ui`：
+
+```bash
+cd tools/image-ui
+npm install
+npm run build
+```
+
+会生成 `android/assets/bridge_kit.js`、`bridge_pick.js`、`bridge_pick_auto.js`。自动候选引擎是独立模块，只在点「自动」时加载。
+
 ## 目录
 
 - `android/src`：Java 源码
@@ -48,3 +60,5 @@ KS_PASS=你的签名密码 ./build.sh
 - `android/res`：原生资源
 - `android/releases`：APK
 - `android/tools`：构建检查工具
+- `tools/image-ui`：WebView 桥接/正文规则/点选器源码与构建脚本
+- `tools/tests`：桥接回归测试（`node test_bridge.js`）

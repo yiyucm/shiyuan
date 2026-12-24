@@ -1,0 +1,25 @@
+#rpimg img{width:100%;display:block;margin:0 0 2px}
+#rpzoom{position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483000;background:rgba(0,0,0,.4);display:none;align-items:center;justify-content:center;overflow:hidden;touch-action:none}
+#rpzoom.on{display:flex}
+#rpzoomtitle{position:absolute;top:14px;left:0;right:0;text-align:center;color:#fff;font-size:14px;line-height:1.4;z-index:2;pointer-events:none;text-shadow:0 1px 3px #000}
+#rpzoomimg{max-width:100%;max-height:100%;transform-origin:center center;touch-action:none}
+#rp-ball-wrap{position:fixed;right:16px;bottom:72px;z-index:2147482000}
+#rp-ball{position:relative;width:44px;height:44px;border-radius:50%;background:rgba(30,30,30,.86);color:#fff;display:flex;align-items:center;justify-content:center;touch-action:manipulation}
+.rp-arrow{font-size:21px;line-height:1;font-weight:700}
+.rp-spin{position:absolute;left:6px;top:6px;width:32px;height:32px;box-sizing:border-box;border-radius:50%;border:2px solid transparent;border-top-color:#fff;border-right-color:#fff;border-bottom-color:#fff;display:none;animation:rp-spin .9s linear infinite}
+#rp-ball.loading .rp-spin{display:block}
+@keyframes rp-spin{to{transform:rotate(360deg)}}
+#rp-panel{position:absolute;right:0;bottom:52px;width:9.5em;box-sizing:border-box;padding:6px 8px;background:rgba(30,30,30,.94);color:#fff;border-radius:8px;font-size:12px;line-height:1.5;text-align:left;display:none}
+#rp-panel.on{display:block}
+#rp-panel.expanded{width:18em;max-height:50vh;overflow:auto}
+#rp-stat{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rp-row{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+#rp-detail{display:none;margin-top:5px;padding-top:5px;border-top:1px solid rgba(255,255,255,.22);white-space:normal;font-size:12px}
+#rp-panel.expanded #rp-detail{display:block}
+#rp-detail .rp-sep{height:1px;background:rgba(255,255,255,.15);margin:4px 0}
+#rp-miss{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:90%;max-width:340px;max-height:60vh;overflow:auto;box-sizing:border-box;padding:10px 12px;background:rgba(25,25,25,.97);color:#fff;border-radius:10px;font-size:12px;line-height:1.5;text-align:left;z-index:2147482100;display:none}
+#rp-miss.on{display:block}
+.rp-miss-head{display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:4px}
+#rp-miss-close{padding:2px 8px;font-weight:400}
+.rp-miss-item{padding:5px 0;border-top:1px solid rgba(255,255,255,.15);word-break:break-all}
+.rp-miss-item small{display:block;color:#aaa;font-size:11px}

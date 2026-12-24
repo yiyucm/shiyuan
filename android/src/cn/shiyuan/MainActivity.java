@@ -83,6 +83,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
+    private static final int MAX_FETCH_BYTES = 16 * 1024 * 1024;
     private static final String DEFAULT_UA = "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 
     private static final class Field {
@@ -202,7 +203,6 @@ public class MainActivity extends Activity {
     private final Runnable adApplyTask = () -> applyAdBlockToWebView(false);
     private final List<String> capturedMedia = java.util.Collections.synchronizedList(new ArrayList<>());
     private volatile boolean captureMedia = false;
-    private boolean mediaCaptureDialogShown = false;
     private String host = "127.0.0.1", port = "1122", wsPort = "";
     private float splitRatio = 0.5f;
     private String currentUrl = "", baseUrl = "", charset = "utf-8", pageTitle = "";
@@ -487,13 +487,16 @@ public class MainActivity extends Activity {
                         if (captureMedia && isMediaUrl(u) && !capturedMedia.contains(u)) {
                             capturedMedia.add(u);
                         }
+                        if (!request.isForMainFrame() && u.matches("(?i).*\\.(?:jpg|jpeg|png|gif|webp|svg|ico|css|js|woff2?|ttf|eot|mp4|m4v|webm|flv|m3u8)(?:[?#].*)?$")) return null;
                         String host = hostOf(u).toLowerCase(Locale.US);
                         Map<String, String> hs = request.getRequestHeaders();
                         if (!host.isEmpty() && hs != null && !hs.isEmpty()) {
                             Map<String, String> lower = new LinkedHashMap<>();
                             for (Map.Entry<String, String> e : hs.entrySet()) {
                                 if (e.getKey() == null || e.getValue() == null) continue;
-                                lower.put(e.getKey().toLowerCase(Locale.US), e.getValue());
+                                String lk = e.getKey().toLowerCase(Locale.US);
+                                if (skipCapturedHeader(lk)) continue;
+                                lower.put(lk, e.getValue());
                             }
                             if (request.isForMainFrame()) {
                                 capturedReqHeaders.put(host, lower);
@@ -548,7 +551,7 @@ public class MainActivity extends Activity {
                     urlInput.setText(tab.url);
                     setStatus(tab.status);
                     injectBridge();
-                    applyAdBlockToWebView(false);
+                    if (adBlock && hasAdRules()) applyAdBlockToWebView(false);
                     if ("edit".equals(panel)) refreshRulePreviews();
                 }
             }
@@ -1416,53 +1419,13 @@ public class MainActivity extends Activity {
         try { return new JSONObject(value); } catch (Exception e) { return null; }
     }
 
-    private String buildAdBlockJs() {
-        JSONObject cfg = new JSONObject();
-        try {
-            JSONArray sels = new JSONArray();
-            for (String line : (adSel == null ? "" : adSel).split("\n")) {
-                String t = line.trim();
-                if (!t.isEmpty()) sels.put(t);
-            }
-            JSONArray imgs = new JSONArray();
-            for (String line : (adImg == null ? "" : adImg).split("[\n,，;；]+")) {
-                String t = line.trim().toLowerCase(Locale.US);
-                if (!t.isEmpty()) imgs.put(t);
-            }
-            JSONArray texts = new JSONArray();
-            for (String line : (adText == null ? "" : adText).split("[\n,，;；]+")) {
-                String t = line.trim();
-                if (!t.isEmpty()) texts.put(t);
-            }
-            cfg.put("sel", sels);
-            cfg.put("img", imgs);
-            cfg.put("text", texts);
-        } catch (Exception ignored) {}
-        String js = "(function(cfg){"
-                + "window.__syAdDisabled=false;"
-                + "function hide(el){if(!el||el===document.documentElement||el===document.body)return 0;try{if(el.__syAdHidden)return 0;el.__syAdHidden=1;el.__syAdOrigDisplay=el.style.getPropertyValue('display')||'';el.style.setProperty('display','none','important');var arr=window.__syAdHiddenEls=window.__syAdHiddenEls||[];arr.push(el);return 1;}catch(e){return 0;}}"
-                + "function apply(){if(window.__syAdDisabled)return 0;var n=0;var sels=cfg.sel||[];for(var i=0;i<sels.length;i++){try{var list=document.querySelectorAll(sels[i]);for(var j=0;j<list.length;j++)n+=hide(list[j]);}catch(e){}}"
-                + "var imgs=cfg.img||[];if(imgs.length){var allImg=document.querySelectorAll('img');for(var a=0;a<allImg.length;a++){var im=allImg[a];var src=String(im.currentSrc||im.src||im.getAttribute('src')||im.getAttribute('data-src')||'').toLowerCase();for(var b=0;b<imgs.length;b++){if(imgs[b]&&src.indexOf(imgs[b])>=0){n+=hide(im);break;}}}}"
-                + "var texts=cfg.text||[];if(texts.length){var all=document.querySelectorAll('body *');for(var c=0;c<all.length;c++){var el=all[c];if(el===document.body||el===document.documentElement)continue;var t=String(el.textContent||'').trim();if(!t||t.length>800)continue;var hit=false;for(var d=0;d<texts.length;d++){if(texts[d]&&t.indexOf(texts[d])>=0){hit=true;break;}}if(!hit)continue;var child=false;for(var k=0;k<el.children.length;k++){var ct=String(el.children[k].textContent||'');for(var d2=0;d2<texts.length;d2++){if(texts[d2]&&ct.indexOf(texts[d2])>=0){child=true;break;}}if(child)break;}if(child)continue;var p=el;var done=false;while(p&&p!==document.body&&p!==document.documentElement){try{var cs=window.getComputedStyle(p);if(cs.position==='fixed'||cs.position==='absolute'){n+=hide(p);done=true;break;}}catch(e2){}if(!p.parentElement||p.parentElement===document.body)break;p=p.parentElement;}if(!done)n+=hide(el);}}"
-                + "return n;}"
-                + "window.__syAdApply=apply;"
-                + "try{if(window.__syAdObs){window.__syAdObs.disconnect();}}catch(e3){}"
-                + "try{window.__syAdObs=new MutationObserver(function(){clearTimeout(window.__syAdTimer);window.__syAdTimer=setTimeout(function(){try{apply();}catch(e4){}},300);});window.__syAdObs.observe(document.documentElement,{childList:true,subtree:true});}catch(e5){}"
-                + "return apply();"
-                + "})(" + cfg.toString() + ")";
-        return js;
+    private boolean hasAdRules() {
+        return AdBlockManager.hasRules(adSel, adImg, adText);
     }
 
     private void disableAdBlockInWebView() {
         if (webView == null) return;
-        String js = "(function(){"
-                + "window.__syAdDisabled=true;"
-                + "try{if(window.__syAdTimer){clearTimeout(window.__syAdTimer);window.__syAdTimer=0;}}catch(e){}"
-                + "try{if(window.__syAdObs){window.__syAdObs.disconnect();window.__syAdObs=null;}}catch(e2){}"
-                + "var a=window.__syAdHiddenEls||[];var n=0;for(var i=0;i<a.length;i++){var el=a[i];if(!el)continue;try{if(el.__syAdHidden){el.__syAdHidden=0;var d=el.__syAdOrigDisplay||'';if(d)el.style.setProperty('display',d);else el.style.removeProperty('display');n++;}}catch(e3){}}"
-                + "window.__syAdHiddenEls=[];return n;"
-                + "})()";
-        try { webView.evaluateJavascript(js, null); } catch (Exception ignored) {}
+        try { webView.evaluateJavascript(AdBlockManager.buildDisableJs(), null); } catch (Exception ignored) {}
     }
 
     private void applyAdBlockToWebView(boolean toastResult) {
@@ -1471,35 +1434,53 @@ public class MainActivity extends Activity {
             if (toastResult) { disableAdBlockInWebView(); toast("广告拦截已关闭"); }
             return;
         }
+        if (!hasAdRules()) {
+            disableAdBlockInWebView();
+            if (toastResult) toast("没有设置广告清理规则");
+            return;
+        }
         try {
-            webView.evaluateJavascript(buildAdBlockJs(), value -> {
+            webView.evaluateJavascript(AdBlockManager.buildApplyJs(adSel, adImg, adText), value -> {
                 if (!toastResult) return;
                 int n = 0;
                 try { String s = decodeJsString(value); if (s != null && s.matches("\\d+")) n = Integer.parseInt(s); } catch (Exception ignored) {}
-                toast("广告清理已应用：隐藏 " + n + " 个元素");
+                toast("广告清理已应用：命中 " + n + " 个元素");
             });
         } catch (Exception ignored) {}
     }
 
     private String collectIframes(String html, String base) {
-        JSONObject map = new JSONObject();
+        final JSONObject map = new JSONObject();
+        final List<String> urls = new ArrayList<>();
         try {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile(
                     "<iframe[^>]+src=[\"']([^\"']+)[\"']", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html == null ? "" : html);
-            int n = 0;
-            while (m.find() && n < 3) {
+            while (m.find() && urls.size() < 3) {
                 String raw = m.group(1);
                 String u;
                 try { u = new java.net.URL(new java.net.URL(base), raw).toString(); } catch (Exception e) { u = raw; }
-                if (!u.matches("(?i)^https?://.*")) continue;
-                if (map.has(u)) continue;
-                try {
-                    FetchResult fr = fetchHtml(u);
-                    map.put(u, fr.html == null ? "" : fr.html);
-                    n++;
-                } catch (Exception ignored) {}
+                if (!u.matches("(?i)^https?://.*") || urls.contains(u)) continue;
+                urls.add(u);
             }
         } catch (Exception ignored) {}
+        if (urls.isEmpty()) return map.toString();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(urls.size());
+        try {
+            List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
+            for (final String u : urls) {
+                futures.add(pool.submit(() -> {
+                    try {
+                        FetchResult fr = fetchHtml(u);
+                        synchronized (map) { map.put(u, fr.html == null ? "" : fr.html); }
+                    } catch (Exception ignored) {}
+                }));
+            }
+            for (java.util.concurrent.Future<?> f : futures) {
+                try { f.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) { f.cancel(true); }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
         return map.toString();
     }
 
@@ -1623,9 +1604,10 @@ public class MainActivity extends Activity {
     private void refreshKitStats() {
         if (kitStats.isEmpty()) return;
         final String follow = kit.optJSONObject("follow") == null ? "{}" : kit.optJSONObject("follow").toString();
+        JSONArray items = new JSONArray();
+        final Map<String, TextView> views = new LinkedHashMap<>();
         for (Map.Entry<String, TextView> e : kitStats.entrySet()) {
-            final String key = e.getKey();
-            final TextView tv = e.getValue();
+            String key = e.getKey();
             String type = key, sel;
             if (key.startsWith("extra:")) {
                 int idx;
@@ -1639,14 +1621,28 @@ public class MainActivity extends Activity {
                 sel = kitSel(key);
             }
             if (sel.isEmpty()) continue;
-            final String probeType = type, probeSel = sel;
-            evalJsModule("kit", "window.__SY && window.__SY.probeKit(" + JSONObject.quote(probeType) + "," + JSONObject.quote(probeSel) + "," + JSONObject.quote(follow) + ")", value -> {
-                try {
-                    JSONObject p = new JSONObject(value);
-                    tv.setText(formatKitProbe(p));
-                } catch (Exception ex) { tv.setText(""); }
-            });
+            try {
+                JSONObject it = new JSONObject();
+                it.put("key", key); it.put("type", type); it.put("sel", sel);
+                items.put(it);
+                views.put(key, e.getValue());
+            } catch (Exception ignored) {}
         }
+        if (items.length() == 0) return;
+        evalJsModule("kit", "window.__SY && window.__SY.probeKitBatch ? window.__SY.probeKitBatch("
+                + JSONObject.quote(items.toString()) + "," + JSONObject.quote(follow) + ") : '{}'", value -> {
+            try {
+                JSONArray results = new JSONObject(value).optJSONArray("results");
+                if (results != null) {
+                    for (int i = 0; i < results.length(); i++) {
+                        JSONObject r = results.optJSONObject(i);
+                        if (r == null) continue;
+                        TextView tv = views.get(r.optString("key", ""));
+                        if (tv != null) tv.setText(formatKitProbe(r.optJSONObject("probe")));
+                    }
+                }
+            } catch (Exception ignored) {}
+        });
     }
     private void chooseKitExtraType() {
         final String[] keys = {"text", "image", "video"};
@@ -1723,7 +1719,6 @@ public class MainActivity extends Activity {
     private void startVideoCapture() {
         capturedMedia.clear();
         captureMedia = true;
-        mediaCaptureDialogShown = false;
         toast("开始监听视频请求，请播放视频几秒…");
         ui.postDelayed(() -> { if (captureMedia) showCapturedMediaDialog(); }, 5000);
     }
@@ -1736,7 +1731,6 @@ public class MainActivity extends Activity {
 
     private void showCapturedMediaDialog() {
         captureMedia = false;
-        mediaCaptureDialogShown = true;
         List<String> list = new ArrayList<>(capturedMedia);
         if (list.isEmpty()) { toast("没抓到视频请求；请确认视频已开始播放，再点一次"); return; }
         final String[] labels = new String[list.size()];
@@ -1812,7 +1806,7 @@ public class MainActivity extends Activity {
                 cb.on(s.toString());
                 saveSettings();
                 ui.removeCallbacks(adApplyTask);
-                ui.postDelayed(adApplyTask, 300);
+                ui.postDelayed(adApplyTask, 700);
             }
         });
         parent.addView(et);
@@ -2719,34 +2713,43 @@ public class MainActivity extends Activity {
         return fetchHtml(url, rules().get("header"));
     }
     private FetchResult fetchHtml(String url, String headerRaw) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setInstanceFollowRedirects(true);
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(25000);
-        conn.setRequestMethod("GET");
-        for (Map.Entry<String, String> e : fetchHeaders(url, headerRaw).entrySet()) conn.setRequestProperty(e.getKey(), e.getValue());
-        conn.connect();
-        int code = conn.getResponseCode();
-        InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-        byte[] data = readAll(in);
-        String ct = conn.getContentType();
-        String cs = detectCharset(ct, data);
-        FetchResult fr = new FetchResult();
-        fr.bytes = data.length;
-        fr.status = code;
-        fr.charset = cs;
-        fr.finalUrl = conn.getURL().toString();
-        fr.html = new String(data, Charset.forName(cs));
-        conn.disconnect();
-        return fr;
+        HttpURLConnection conn = null;
+        InputStream in = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(25000);
+            conn.setRequestMethod("GET");
+            for (Map.Entry<String, String> e : fetchHeaders(url, headerRaw).entrySet()) conn.setRequestProperty(e.getKey(), e.getValue());
+            conn.connect();
+            int code = conn.getResponseCode();
+            in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            byte[] data = readAll(in, MAX_FETCH_BYTES);
+            String ct = conn.getContentType();
+            String cs = detectCharset(ct, data);
+            FetchResult fr = new FetchResult();
+            fr.bytes = data.length;
+            fr.status = code;
+            fr.charset = cs;
+            fr.finalUrl = conn.getURL().toString();
+            fr.html = new String(data, Charset.forName(cs));
+            return fr;
+        } finally {
+            if (in != null) try { in.close(); } catch (Exception ignored) {}
+            if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+        }
     }
-    private byte[] readAll(InputStream in) throws IOException {
+    private byte[] readAll(InputStream in, int maxBytes) throws IOException {
         if (in == null) return new byte[0];
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        in.close();
+        int n, total = 0;
+        while ((n = in.read(buf)) > 0) {
+            total += n;
+            if (total > maxBytes) throw new IOException("响应超过上限（" + maxBytes + " 字节）");
+            out.write(buf, 0, n);
+        }
         return out.toByteArray();
     }
     private String detectCharset(String ct, byte[] data) {
@@ -2937,18 +2940,6 @@ public class MainActivity extends Activity {
             if (inspectOn || pendingAdPick) showInspector(); else confirmPick();
         }));
     }
-    private String methodLabel(String m, boolean rec) {
-        String n;
-        if ("element".equals(m)) n = "元素集合";
-        else if ("text".equals(m)) n = "文字";
-        else if ("html".equals(m)) n = "HTML";
-        else if ("attr".equals(m)) n = "属性";
-        else if ("value".equals(m)) n = "直接值";
-        else if ("batch".equals(m)) n = "批量分类";
-        else n = m;
-        return rec ? n + "(推荐)" : n;
-    }
-
     private interface JsCb { void on(String value); }
     private void evalJs(String js, JsCb cb) {
         if (!bridgeInjected) { if (cb != null) cb.on(""); return; }
@@ -2959,6 +2950,9 @@ public class MainActivity extends Activity {
     }
     private void evalJsModule(String module, String js, JsCb cb) {
         ensureBridgeModule(module, () -> evalJs(js, cb));
+    }
+    private void ensurePickAuto(Runnable done) {
+        ensureBridgeModule("pick", () -> ensureBridgeModule("pick_auto", done));
     }
     private void callJs(String js, Runnable after) {
         if (currentUrl.isEmpty()) return;
@@ -2976,35 +2970,6 @@ public class MainActivity extends Activity {
         lp.leftMargin = dp(4);
         t.setLayoutParams(lp);
         return t;
-    }
-
-    private String formatProbe(JSONObject info) {
-        JSONObject p = info.optJSONObject("probe");
-        if (p == null) return "";
-        String mode = p.optString("mode", "");
-        int count = p.optInt("count", 0);
-        if ("batch".equals(mode)) return "批量分类：" + count + " 行（sortUrl 格式，无需试规则）";
-        if ("value".equals(mode)) {
-            JSONArray a = p.optJSONArray("samples");
-            String sample = (a != null && a.length() > 0) ? a.optString(0, "") : "";
-            return "直接值：" + (sample.isEmpty() ? "（空）" : sample);
-        }
-        StringBuilder sb = new StringBuilder("真实 DOM 试跑：命中 " + count + " 条");
-        if (p.has("items")) sb.append(" · 条目 ").append(p.optInt("items"));
-        if (p.has("nodes")) sb.append(" · 节点 ").append(p.optInt("nodes"));
-        String note = p.optString("note", "");
-        if (!note.isEmpty()) sb.append(" · ").append(note);
-        JSONArray samples = p.optJSONArray("samples");
-        if (samples != null && samples.length() > 0) {
-            sb.append(" · 样例 ");
-            for (int i = 0; i < Math.min(2, samples.length()); i++) {
-                if (i > 0) sb.append(" ｜ ");
-                String v = samples.optString(i, "");
-                if (v.length() > 50) v = v.substring(0, 50) + "…";
-                sb.append(v);
-            }
-        }
-        return sb.toString();
     }
 
     private String treeClosing(JSONObject it) {
@@ -3388,7 +3353,7 @@ public class MainActivity extends Activity {
             p.put("key", key); p.put("kind", kind); p.put("label", label); p.put("mode", mode); p.put("safePick", safePick);
             final String pj = p.toString();
             final String k = key, kd = kind;
-            ensureBridgeModule("pick", () -> webView.evaluateJavascript(
+            ensurePickAuto(() -> webView.evaluateJavascript(
                     "window.__SY && window.__SY.beginPick(" + JSONObject.quote(pj)
                             + ") && window.__SY.autoCandidates(" + JSONObject.quote(k)
                             + "," + JSONObject.quote(kd) + ")",
@@ -3400,8 +3365,8 @@ public class MainActivity extends Activity {
         if (pendingKey == null) { toast("没有当前字段"); return; }
         final String key = pendingKey;
         final String kind = pendingKind == null ? "" : pendingKind;
-        evalJsModule("pick", "window.__SY && window.__SY.autoCandidates("
-                + JSONObject.quote(key) + "," + JSONObject.quote(kind) + ")", value -> handleAutoCandidates(value, false));
+        ensurePickAuto(() -> evalJs("window.__SY && window.__SY.autoCandidates("
+                + JSONObject.quote(key) + "," + JSONObject.quote(kind) + ")", value -> handleAutoCandidates(value, false)));
     }
 
     private void handleAutoCandidates(String value, boolean fromField) {
@@ -3468,7 +3433,7 @@ public class MainActivity extends Activity {
         if (pendingKey == null) { toast("没有当前字段"); return; }
         final String key = pendingKey;
         final String kind = pendingKind == null ? "" : pendingKind;
-        evalJsModule("pick", "window.__SY && window.__SY.applyAutoCandidate("
+        ensurePickAuto(() -> evalJs("window.__SY && window.__SY.applyAutoCandidate("
                 + JSONObject.quote(key) + "," + JSONObject.quote(kind) + "," + index + ")", value -> {
             try {
                 JSONObject info = new JSONObject(value);
@@ -3484,7 +3449,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 fetchPickInfo();
             }
-        });
+        }));
     }
 
     private Dialog showBottomSheet(String title, View content, int heightDp) {
@@ -3774,23 +3739,6 @@ public class MainActivity extends Activity {
         return sb;
     }
 
-    private void showChildrenDialog() {
-        if (pickInfo == null) return;
-        JSONArray ch = pickInfo.optJSONArray("children");
-        if (ch == null || ch.length() == 0) { toast("没有子标签"); return; }
-        String[] items = new String[ch.length()];
-        for (int i = 0; i < ch.length(); i++) {
-            JSONObject o = ch.optJSONObject(i);
-            String label = o == null ? "" : o.optString("label", "");
-            String text = o == null ? "" : o.optString("text", "");
-            if (text.length() > 24) text = text.substring(0, 24) + "…";
-            items[i] = label + (text.isEmpty() ? "" : "  " + text);
-        }
-        new AlertDialog.Builder(this).setTitle("选子标签")
-            .setItems(items, (d, which) -> callJs("window.__SY && window.__SY.selectChild(" + which + ")", this::fetchPickInfo))
-            .setNegativeButton("取消", null).show();
-    }
-
     private void updateKitSelection(String sub, String sel, String attr) {
         try {
             JSONObject s = kit.optJSONObject("sel");
@@ -3811,14 +3759,8 @@ public class MainActivity extends Activity {
         if (rule.startsWith("@css:")) rule = rule.substring(5);
         final String sel = rule.trim();
         if (sel.isEmpty()) { toast("没有可预览的选择器"); return; }
-        String js = "(function(sel){var els=[];try{els=Array.prototype.slice.call(document.querySelectorAll(sel));}catch(e){}"
-                + "var arr=window.__syAdPreviewEls=window.__syAdPreviewEls||[];var n=0;"
-                + "for(var i=0;i<els.length;i++){var el=els[i];if(!el||el===document.documentElement||el===document.body)continue;"
-                + "if(el.__syAdPreviewHidden||el.__syAdHidden)continue;"
-                + "try{el.__syAdPreviewOrigDisplay=el.style.getPropertyValue('display')||'';el.__syAdPreviewHidden=1;el.style.setProperty('display','none','important');arr.push(el);n++;}catch(e2){}}"
-                + "return n;})($SY_SEL)";
         try {
-            webView.evaluateJavascript(js.replace("$SY_SEL", JSONObject.quote(sel)), value -> {
+            webView.evaluateJavascript(AdBlockManager.buildPreviewJs(sel), value -> {
                 int n = 0;
                 try { String s = decodeJsString(value); if (s != null && s.matches("\\d+")) n = Integer.parseInt(s); } catch (Exception ignored) {}
                 if (n > 0) { adPreviewShown = true; toast("预览：已隐藏 " + n + " 个元素；点确认生效，取消恢复"); }
@@ -3830,10 +3772,7 @@ public class MainActivity extends Activity {
     private void clearAdPreviewInWebView() {
         adPreviewShown = false;
         if (webView == null) return;
-        String js = "(function(){var arr=window.__syAdPreviewEls||[];var n=0;for(var i=0;i<arr.length;i++){var el=arr[i];if(!el)continue;"
-                + "try{if(el.__syAdPreviewHidden){el.__syAdPreviewHidden=0;if(!el.__syAdHidden){var d=el.__syAdPreviewOrigDisplay||'';if(d)el.style.setProperty('display',d);else el.style.removeProperty('display');}n++;}}catch(e){}}"
-                + "window.__syAdPreviewEls=[];return n;})()";
-        try { webView.evaluateJavascript(js, null); } catch (Exception ignored) {}
+        try { webView.evaluateJavascript(AdBlockManager.buildPreviewClearJs(), null); } catch (Exception ignored) {}
     }
 
     private void confirmPick() {
@@ -4110,12 +4049,6 @@ public class MainActivity extends Activity {
         return pane;
     }
 
-    private TextView smallLabel(String text) {
-        TextView t = new TextView(this);
-        t.setText(text); t.setTextSize(11); t.setTextColor(color(R.color.label));
-        t.setPadding(dp(4), 0, dp(4), 0);
-        return t;
-    }
     private EditText makeSmallEdit(String value, String hint, int maxLen) {
         EditText et = new EditText(this);
         et.setText(value); et.setHint(hint);
@@ -4233,16 +4166,6 @@ public class MainActivity extends Activity {
         String n = "book".equals(type) ? bookRules.get("bookSourceName") : rssRules.get("sourceName");
         return n == null ? "" : n.trim();
     }
-    private int countSources(String body) {
-        try {
-            String t = body.trim();
-            if (t.startsWith("[")) return new JSONArray(t).length();
-            JSONObject o = new JSONObject(t);
-            JSONArray a = o.optJSONArray("data");
-            return a == null ? 0 : a.length();
-        } catch (Exception e) { return 0; }
-    }
-
     private void probeLegado(final Runnable after) {
         if (legadoProbing) { toast("正在连接阅读 App，请稍候"); return; }
         legadoProbing = true;
