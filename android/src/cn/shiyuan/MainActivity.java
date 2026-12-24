@@ -1925,54 +1925,139 @@ public class MainActivity extends Activity {
         diag.setPadding(0, dp(2), 0, dp(6));
         box.addView(diag);
 
-        if (adRules.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText("还没有规则。可以点「点选广告」、手动添加、选常用预设或导入。");
-            empty.setTextSize(11); empty.setTextColor(color(R.color.sub));
-            empty.setPadding(0, dp(4), 0, dp(6));
-            box.addView(empty);
-        }
-        for (int i = 0; i < adRules.size(); i++) {
-            final int idx = i;
-            final AdRule r = adRules.get(i);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(4), 0, dp(4));
-            CheckBox cb = new CheckBox(this);
-            cb.setChecked(r.enabled);
-            cb.setOnCheckedChangeListener((b, v) -> {
-                r.enabled = v;
-                saveSettings();
-                applyAdBlockToWebView(false);
-            });
-            row.addView(cb);
-            TextView tv = new TextView(this);
-            StringBuilder sb = new StringBuilder(r.sel);
-            sb.append("\n").append("*".equals(r.scope) ? "全部网站" : "仅 " + r.scope);
-            Integer hits = adHits.get(r.sel);
-            if (hits != null) sb.append(" · 命中 ").append(hits);
-            tv.setText(sb.toString());
-            tv.setTextSize(11); tv.setTypeface(Typeface.MONOSPACE);
-            tv.setTextColor(color(R.color.txt));
-            tv.setPadding(dp(2), 0, dp(4), 0);
-            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            tv.setOnClickListener(v -> showAdRuleDialog(idx));
-            row.addView(tv);
-            TextView del = new TextView(this);
-            del.setText("✕");
-            del.setTextSize(12); del.setTextColor(color(R.color.warn));
-            del.setPadding(dp(8), dp(4), dp(4), dp(4));
-            del.setOnClickListener(v -> { adRules.remove(idx); adHits.clear(); saveSettings(); applyAdBlockToWebView(false); showSettings(); });
-            row.addView(del);
-            box.addView(row);
-        }
+        addAdRulesBox(box, host);
         addAdKeepField(box);
         TextView tip = new TextView(this);
         tip.setText("规则只支持选择器；作用范围可以是全部网站或指定域名。点选广告默认只加入当前网站。正文/图片/视频选择器会自动加入保留范围，避免误伤。");
         tip.setTextSize(10); tip.setTextColor(color(R.color.sub));
         tip.setPadding(0, dp(2), 0, dp(4));
         box.addView(tip);
+    }
+
+    private void addAdRulesBox(LinearLayout parent, final String host) {
+        TextView cap = new TextView(this);
+        cap.setText("广告规则（可滚动）");
+        cap.setTextSize(11); cap.setTextColor(color(R.color.sub));
+        cap.setPadding(0, dp(6), 0, dp(2));
+        parent.addView(cap);
+        ScrollView sv = new ScrollView(this);
+        int h = dp(40) + adRules.size() * dp(54);
+        h = Math.max(dp(110), Math.min(dp(280), h));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h);
+        sv.setLayoutParams(slp);
+        sv.setFillViewport(true);
+        sv.setBackgroundResource(R.drawable.bg_dbgstat);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(8), dp(4), dp(8), dp(6));
+        sv.addView(box);
+        parent.addView(sv);
+        String[] cats = {"all", "other", "here"};
+        String[] labels = {"全站", "各站", "本站"};
+        for (int ci = 0; ci < cats.length; ci++) {
+            final String cat = cats[ci];
+            final String label = labels[ci];
+            final List<AdRule> list = new ArrayList<>();
+            for (int i = 0; i < adRules.size(); i++) {
+                AdRule r = adRules.get(i);
+                if (cat.equals(adCategoryOf(r, host))) list.add(r);
+            }
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(0, dp(5), 0, dp(3));
+            TextView title = new TextView(this);
+            title.setText(label + "（" + list.size() + "）");
+            title.setTextSize(11); title.setTextColor(color(R.color.label));
+            title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            head.addView(title);
+            TextView clear = new TextView(this);
+            clear.setText("删除全部");
+            clear.setTextSize(10);
+            clear.setTextColor(list.isEmpty() ? color(R.color.sub) : color(R.color.warn));
+            clear.setPadding(dp(8), dp(3), dp(4), dp(3));
+            clear.setOnClickListener(v -> {
+                if (list.isEmpty()) { toast("该分类没有规则"); return; }
+                confirmClearAdCategory(label, list);
+            });
+            head.addView(clear);
+            box.addView(head);
+            if (list.isEmpty()) {
+                TextView empty = new TextView(this);
+                empty.setText("暂无规则");
+                empty.setTextSize(10); empty.setTextColor(0xFF6D6D6D);
+                empty.setPadding(dp(2), dp(2), 0, dp(4));
+                box.addView(empty);
+            } else {
+                for (int i = 0; i < adRules.size(); i++) {
+                    AdRule r = adRules.get(i);
+                    if (cat.equals(adCategoryOf(r, host))) addAdRuleRow(box, i);
+                }
+            }
+            if (ci < cats.length - 1) {
+                View line = new View(this);
+                line.setBackgroundColor(color(R.color.line));
+                line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+                box.addView(line);
+            }
+        }
+    }
+
+    private String adCategoryOf(AdRule r, String host) {
+        if (r == null) return "other";
+        if ("*".equals(r.scope)) return "all";
+        if (host != null && !host.isEmpty() && adScopeMatches(r.scope, host)) return "here";
+        return "other";
+    }
+
+    private void confirmClearAdCategory(final String label, final List<AdRule> list) {
+        new AlertDialog.Builder(this)
+                .setTitle("删除「" + label + "」全部规则？")
+                .setMessage("将删除 " + list.size() + " 条规则，此操作不可撤销。")
+                .setPositiveButton("删除", (d, w) -> {
+                    adRules.removeAll(list);
+                    adHits.clear();
+                    saveSettings();
+                    applyAdBlockToWebView(false);
+                    showSettings();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void addAdRuleRow(LinearLayout container, final int idx) {
+        final AdRule r = adRules.get(idx);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+        CheckBox cb = new CheckBox(this);
+        cb.setChecked(r.enabled);
+        cb.setOnCheckedChangeListener((b, v) -> {
+            r.enabled = v;
+            saveSettings();
+            applyAdBlockToWebView(false);
+        });
+        row.addView(cb);
+        TextView tv = new TextView(this);
+        StringBuilder sb = new StringBuilder(r.sel);
+        sb.append("\n").append("*".equals(r.scope) ? "全部网站" : "仅 " + r.scope);
+        Integer hits = adHits.get(r.sel);
+        if (hits != null) sb.append(" · 命中 ").append(hits);
+        tv.setText(sb.toString());
+        tv.setTextSize(11); tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextColor(color(R.color.txt));
+        tv.setPadding(dp(2), 0, dp(4), 0);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        tv.setOnClickListener(v -> showAdRuleDialog(idx));
+        row.addView(tv);
+        TextView del = new TextView(this);
+        del.setText("✕");
+        del.setTextSize(12); del.setTextColor(color(R.color.warn));
+        del.setPadding(dp(8), dp(4), dp(4), dp(4));
+        del.setOnClickListener(v -> { adRules.remove(idx); adHits.clear(); saveSettings(); applyAdBlockToWebView(false); showSettings(); });
+        row.addView(del);
+        container.addView(row);
     }
 
     private TextView adActionButton(String text, boolean primary, Runnable r) {
