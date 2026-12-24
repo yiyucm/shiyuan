@@ -1111,6 +1111,11 @@ public class MainActivity extends Activity {
         }
         CheckBox cCookie = makeCheck("Cookie.Jar", cookieJar, v -> { cookieJar = v; saveSettings(); });
         checks.addView(cCookie);
+        View checkSpacer = new View(this);
+        checkSpacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1));
+        checks.addView(checkSpacer);
+        checks.addView(editCleanButton("清理本页", () -> confirmCleanEdit(false)));
+        checks.addView(editCleanButton("清理全部", () -> confirmCleanEdit(true)));
         rootBox.addView(checks);
 
         final String[] tabs = tabsFor(mode);
@@ -1166,6 +1171,86 @@ public class MainActivity extends Activity {
         } else if (restoreY > 0) {
             scroll.post(() -> { if (fieldsScroll == scroll) scroll.scrollTo(0, restoreY); });
         }
+    }
+
+    private TextView editCleanButton(String text, Runnable r) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(9);
+        t.setTextColor(color(R.color.white));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(5), dp(5), dp(5), dp(5));
+        t.setBackgroundResource(R.drawable.bg_panel_button);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(3);
+        t.setLayoutParams(lp);
+        t.setOnClickListener(v -> r.run());
+        return t;
+    }
+
+    private String editTabName(String g) {
+        String[] tabs = tabsFor(mode), names = tabNamesFor(mode);
+        for (int i = 0; i < tabs.length; i++) if (tabs[i].equals(g)) return names[i];
+        return g;
+    }
+
+    private List<String> editCleanKeys(String g) {
+        List<String> keys = new ArrayList<>();
+        if ("basic".equals(g)) return keys;
+        for (Field f : fieldsFor(mode, g)) {
+            if (f != null && f.key != null && !f.key.isEmpty() && !keys.contains(f.key)) keys.add(f.key);
+        }
+        return keys;
+    }
+
+    private List<String> allEditCleanKeys() {
+        List<String> keys = new ArrayList<>();
+        String[] groups = tabsFor(mode);
+        for (String g : groups) {
+            if ("basic".equals(g)) continue;
+            for (String k : editCleanKeys(g)) if (!keys.contains(k)) keys.add(k);
+        }
+        for (String k : new ArrayList<>(rules().keySet())) {
+            if (k != null && k.startsWith("rule") && !keys.contains(k)) keys.add(k);
+        }
+        return keys;
+    }
+
+    private void confirmCleanEdit(final boolean all) {
+        if (!"edit".equals(panel)) return;
+        final List<String> keys = all ? allEditCleanKeys() : editCleanKeys(group);
+        final boolean clearKit = all ? "rss".equals(mode) : ("rss".equals(mode) && "webview".equals(group));
+        if (keys.isEmpty() && !clearKit) {
+            toast(all ? "没有可清理的规则" : "本页没有可清理的规则");
+            return;
+        }
+        int filled = 0;
+        for (String k : keys) {
+            String v = rules().get(k);
+            if (v != null && !v.trim().isEmpty()) filled++;
+        }
+        StringBuilder msg = new StringBuilder();
+        if (all) {
+            msg.append("将清空当前").append("book".equals(mode) ? "书源" : "订阅源")
+                    .append("所有页的规则（共 ").append(keys.size()).append(" 项，已填写 ").append(filled).append(" 项）。");
+        } else {
+            msg.append("将清空「").append(editTabName(group)).append("」页的规则（共 ")
+                    .append(keys.size()).append(" 项，已填写 ").append(filled).append(" 项）。");
+        }
+        if (clearKit) msg.append("\n同时清空内容套件的选择器、属性、附加选择器和固定视频地址。");
+        msg.append("\n源名称、源 URL、请求头等基础信息保留。\n此操作不可撤销。");
+        new AlertDialog.Builder(this)
+                .setTitle(all ? "清理全部规则？" : "清理本页规则？")
+                .setMessage(msg.toString())
+                .setPositiveButton("清理", (d, w) -> {
+                    for (String k : keys) rules().remove(k);
+                    if (clearKit) kit = defaultKit();
+                    saveState();
+                    showEdit();
+                    toast(all ? "已清理全部规则" : "已清理本页规则");
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private TextView headButton(String text) {
