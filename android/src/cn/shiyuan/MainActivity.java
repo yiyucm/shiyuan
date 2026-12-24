@@ -196,6 +196,7 @@ public class MainActivity extends Activity {
     private String previewMode = "snap", fetchMode = "static";
     private boolean interact = true, allowJump = true, inspectOn = true, safePick = true;
     private boolean pendingAdPick = false;
+    private boolean adBlock = true;
     private String adSel = "", adImg = "", adText = "";
     private final Runnable adApplyTask = () -> applyAdBlockToWebView(false);
     private final List<String> capturedMedia = java.util.Collections.synchronizedList(new ArrayList<>());
@@ -1437,8 +1438,9 @@ public class MainActivity extends Activity {
             cfg.put("text", texts);
         } catch (Exception ignored) {}
         String js = "(function(cfg){"
-                + "function hide(el){if(!el||el===document.documentElement||el===document.body)return 0;try{if(el.__syAdHidden)return 0;el.__syAdHidden=1;el.style.setProperty('display','none','important');return 1;}catch(e){return 0;}}"
-                + "function apply(){var n=0;var sels=cfg.sel||[];for(var i=0;i<sels.length;i++){try{var list=document.querySelectorAll(sels[i]);for(var j=0;j<list.length;j++)n+=hide(list[j]);}catch(e){}}"
+                + "window.__syAdDisabled=false;"
+                + "function hide(el){if(!el||el===document.documentElement||el===document.body)return 0;try{if(el.__syAdHidden)return 0;el.__syAdHidden=1;el.__syAdOrigDisplay=el.style.getPropertyValue('display')||'';el.style.setProperty('display','none','important');var arr=window.__syAdHiddenEls=window.__syAdHiddenEls||[];arr.push(el);return 1;}catch(e){return 0;}}"
+                + "function apply(){if(window.__syAdDisabled)return 0;var n=0;var sels=cfg.sel||[];for(var i=0;i<sels.length;i++){try{var list=document.querySelectorAll(sels[i]);for(var j=0;j<list.length;j++)n+=hide(list[j]);}catch(e){}}"
                 + "var imgs=cfg.img||[];if(imgs.length){var allImg=document.querySelectorAll('img');for(var a=0;a<allImg.length;a++){var im=allImg[a];var src=String(im.currentSrc||im.src||im.getAttribute('src')||im.getAttribute('data-src')||'').toLowerCase();for(var b=0;b<imgs.length;b++){if(imgs[b]&&src.indexOf(imgs[b])>=0){n+=hide(im);break;}}}}"
                 + "var texts=cfg.text||[];if(texts.length){var all=document.querySelectorAll('body *');for(var c=0;c<all.length;c++){var el=all[c];if(el===document.body||el===document.documentElement)continue;var t=String(el.textContent||'').trim();if(!t||t.length>800)continue;var hit=false;for(var d=0;d<texts.length;d++){if(texts[d]&&t.indexOf(texts[d])>=0){hit=true;break;}}if(!hit)continue;var child=false;for(var k=0;k<el.children.length;k++){var ct=String(el.children[k].textContent||'');for(var d2=0;d2<texts.length;d2++){if(texts[d2]&&ct.indexOf(texts[d2])>=0){child=true;break;}}if(child)break;}if(child)continue;var p=el;var done=false;while(p&&p!==document.body&&p!==document.documentElement){try{var cs=window.getComputedStyle(p);if(cs.position==='fixed'||cs.position==='absolute'){n+=hide(p);done=true;break;}}catch(e2){}if(!p.parentElement||p.parentElement===document.body)break;p=p.parentElement;}if(!done)n+=hide(el);}}"
                 + "return n;}"
@@ -1450,8 +1452,24 @@ public class MainActivity extends Activity {
         return js;
     }
 
+    private void disableAdBlockInWebView() {
+        if (webView == null) return;
+        String js = "(function(){"
+                + "window.__syAdDisabled=true;"
+                + "try{if(window.__syAdTimer){clearTimeout(window.__syAdTimer);window.__syAdTimer=0;}}catch(e){}"
+                + "try{if(window.__syAdObs){window.__syAdObs.disconnect();window.__syAdObs=null;}}catch(e2){}"
+                + "var a=window.__syAdHiddenEls||[];var n=0;for(var i=0;i<a.length;i++){var el=a[i];if(!el)continue;try{if(el.__syAdHidden){el.__syAdHidden=0;var d=el.__syAdOrigDisplay||'';if(d)el.style.setProperty('display',d);else el.style.removeProperty('display');n++;}}catch(e3){}}"
+                + "window.__syAdHiddenEls=[];return n;"
+                + "})()";
+        try { webView.evaluateJavascript(js, null); } catch (Exception ignored) {}
+    }
+
     private void applyAdBlockToWebView(boolean toastResult) {
         if (webView == null || currentUrl == null || currentUrl.isEmpty()) return;
+        if (!adBlock) {
+            if (toastResult) { disableAdBlockInWebView(); toast("广告拦截已关闭"); }
+            return;
+        }
         try {
             webView.evaluateJavascript(buildAdBlockJs(), value -> {
                 if (!toastResult) return;
@@ -1739,6 +1757,11 @@ public class MainActivity extends Activity {
         cap.setTextSize(12); cap.setTextColor(color(R.color.label));
         cap.setPadding(0, dp(12), 0, dp(2));
         box.addView(cap);
+        addSettingRow(box, "广告拦截", "开 = 自动隐藏当前页广告；关 = 不拦截并恢复被隐藏的元素", makeSwitch(adBlock, v -> {
+            adBlock = v;
+            saveSettings();
+            if (adBlock) applyAdBlockToWebView(false); else disableAdBlockInWebView();
+        }));
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1805,6 +1828,7 @@ public class MainActivity extends Activity {
     }
 
     private void previewAdClean() {
+        if (!adBlock) { toast("广告拦截已关闭，请先打开开关"); return; }
         if (currentUrl.isEmpty()) { toast("请先打开网页"); return; }
         showWeb();
         ui.postDelayed(() -> applyAdBlockToWebView(true), 200);
@@ -2388,7 +2412,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("previewMode", previewMode).putString("fetchMode", fetchMode)
             .putBoolean("interact", interact).putBoolean("allowJump", allowJump)
             .putBoolean("enableJs", enableJs).putBoolean("loadBase", loadBase)
-            .putBoolean("inspectOn", inspectOn).putBoolean("safePick", safePick).putString("adSel", adSel).putString("adImg", adImg).putString("adText", adText).putString("host", host).putString("port", port)
+            .putBoolean("inspectOn", inspectOn).putBoolean("safePick", safePick).putBoolean("adBlock", adBlock).putString("adSel", adSel).putString("adImg", adImg).putString("adText", adText).putString("host", host).putString("port", port)
             .putString("wsPort", wsPort).putBoolean("enabled", enabled).putBoolean("singleUrl", singleUrl)
             .putBoolean("cookieJar", cookieJar).apply();
     }
@@ -2402,6 +2426,7 @@ public class MainActivity extends Activity {
             loadBase = prefs.getBoolean("loadBase", true);
             inspectOn = prefs.getBoolean("inspectOn", true);
             safePick = prefs.getBoolean("safePick", true);
+            adBlock = prefs.getBoolean("adBlock", true);
             adSel = prefs.getString("adSel", "");
             adImg = prefs.getString("adImg", "");
             adText = prefs.getString("adText", "");
