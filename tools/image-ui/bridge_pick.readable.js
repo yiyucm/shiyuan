@@ -2067,6 +2067,30 @@ api.setMethod=sySetMethod; api.setAttr=sySetAttr; api.setExtract=sySetExtract; a
 api.move=syMove; api.selectChild=sySelectChild; api.getKitSelection=syGetKitSelection;
 api.related=syRelated; api.selectRelated=sySelectRelated;
 api.tree=syTree; api.selectTreeNode=sySelectTreeNode; api.allResults=syAllResults;
-api.previewRules=syPreviewRules;
+api.readerContent = function (rule) {
+    try {
+      var r = String(rule == null ? "" : rule).trim();
+      if (!r) return JSON.stringify({ ok: false, error: "正文规则为空" });
+      if (/^<js>/i.test(r)) {
+        var code = r.replace(/^<js>\s*/i, "").replace(/<\/js>\s*$/i, "");
+        var src = document.documentElement ? document.documentElement.outerHTML : "";
+        var javaStub = { ajax: function () { return ""; } };
+        var fn = new Function("src", "baseUrl", "java", code + ";\nreturn typeof result !== \"undefined\" ? result : \"\";");
+        var out = String(fn(src, location.href, javaStub) || "");
+        return JSON.stringify({ ok: true, html: out, count: 1, isHtml: true });
+      }
+      if (/^@js:|<@js:/i.test(r) || /^\$\.|^@json:/i.test(r)) {
+        return JSON.stringify({ ok: false, error: "JS / JSONPath 正文规则暂不支持阅读模式预览，请在调试里复核" });
+      }
+      var p = evalRule(S.root, r, S.baseUrl);
+      if (!p || !p.count) return JSON.stringify({ ok: false, error: (p && p.note) || "未命中正文元素" });
+      var firstPart = String(r).split("||")[0] || "";
+      var isHtml = /@(html|all|textNodes)\s*$/i.test(firstPart.replace(/##[\s\S]*$/, "")) || /<\/?[a-z][\s\S]*>/i.test(p.values.join("\n"));
+      return JSON.stringify({ ok: true, html: p.values.join("\n"), count: p.count, isHtml: isHtml });
+    } catch (e) {
+      return JSON.stringify({ ok: false, error: String(e && e.message || e) });
+    }
+  };
+  api.previewRules=syPreviewRules;
 window.__SY_END_PICK=syEndPick;
 })();

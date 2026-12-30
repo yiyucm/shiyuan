@@ -141,6 +141,15 @@ function execRule(w, html, url, c, iframeMap) {
     ok('jump branch extracts target page', /跳转后的正文/.test(r.out) && !/旧页正文/.test(r.out), r.out.slice(0, 200));
   }
 
+  // 阅读模式：按正文规则提取 HTML，供编辑页预览。
+  const rd = load('<html><body><div class="article"><p>第一段正文</p><p>第二段正文</p></div></body></html>');
+  const rdo = JSON.parse(rd.__SY.readerContent('@css:.article@html'));
+  ok('readerContent extracts html', rdo.ok && /第一段正文/.test(rdo.html || ''), rdo.error || '');
+  const rdbad = JSON.parse(rd.__SY.readerContent('@css:.not-exist@html'));
+  ok('readerContent reports miss', !rdbad.ok && !!rdbad.error, JSON.stringify(rdbad));
+  const rdjs = JSON.parse(rd.__SY.readerContent('<js>var result="<div class=\'x\'>JS 正文</div>";</js>'));
+  ok('readerContent executes js rule', rdjs.ok && /JS 正文/.test(rdjs.html || ''), rdjs.error || '');
+
   // 安全点选：默认关闭；开启时内容点选跳过全屏广告浮层；广告点选穿透遮罩选到广告层。
   const dpick = load('<html><body><div class="content"><p>正文</p></div></body></html>');
   dpick.__SY.beginPick(JSON.stringify({ key: 'kit.text', kind: 'content' }));

@@ -250,8 +250,10 @@ public class MainActivity extends Activity {
         int docSeq = 0;
         String adAppliedKey = "";
         boolean loading = false;
+        boolean frozen = false;
     }
     private String panel = "home";
+    private boolean activityResumed = false;
     private boolean startupFailed = false;
     private boolean inspectorFull = false;
 
@@ -610,6 +612,7 @@ public class MainActivity extends Activity {
                     if (adBlock) scheduleAdApply();
                     if ("edit".equals(panel)) refreshRulePreviews();
                 }
+                if (view != webView) freezeWebView(tab, true);
             }
             @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 WebTab tab = tabFor(view);
@@ -730,6 +733,7 @@ public class MainActivity extends Activity {
         resetBridgeState();
         if (prepareBridge && !tab.loading) injectBridge();
         if (adBlock) scheduleAdApply();
+        syncWebFreezeState();
     }
     private WebTab createTabAfterCurrent() {
         while (tabs.size() > tabIndex + 1) {
@@ -759,9 +763,40 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    private static final String PAUSE_MEDIA_JS =
+            "(function(){function p(d){try{var m=d.querySelectorAll('video,audio');for(var i=0;i<m.length;i++){try{m[i].pause();}catch(e){}}"
+            + "var f=d.querySelectorAll('iframe');for(var j=0;j<f.length;j++){try{if(f[j].contentDocument)p(f[j].contentDocument);}catch(e){}}}catch(e){}}p(document);})()";
+
+    private void freezeWebView(WebTab tab, boolean freeze) {
+        if (tab == null || tab.view == null) return;
+        try {
+            if (freeze) {
+                boolean was = tab.frozen;
+                tab.frozen = true;
+                if (!was) tab.view.onPause();
+                try { tab.view.evaluateJavascript(PAUSE_MEDIA_JS, null); } catch (Exception ignored) {}
+            } else {
+                if (!tab.frozen) return;
+                tab.frozen = false;
+                tab.view.onResume();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** 只有当前正在浏览且在前台的网页保持活跃；其余标签暂停渲染/动画并暂停音视频。 */
+    private void syncWebFreezeState() {
+        if (tabs.isEmpty()) return;
+        boolean browsing = activityResumed && ("web".equals(panel) || ("inspector".equals(panel) && !inspectorFull));
+        WebTab active = activeTab();
+        for (WebTab t : tabs) {
+            boolean freeze = !browsing || t != active;
+            freezeWebView(t, freeze);
+        }
+    }
+
     private void setupNav() {
         nav.removeAllViews();
-        navPrev = addNavItem(R.drawable.ic_nav_prev, "", 0.6f, () -> navGo(-1));
+        navPrev = addNavItem(R.drawable.ic_nav_prev, "", 0.6f, () -> goPreviousPage(true));
         navSettings = addNavItem(R.drawable.ic_nav_settings, "设置", 1f, () -> { if ("settings".equals(panel)) showWeb(); else showSettings(); });
         navEdit = addNavItem(R.drawable.ic_nav_edit, "编辑", 1f, () -> { if ("edit".equals(panel)) showWeb(); else openEditFromNav(); });
         navDebug = addNavItem(R.drawable.ic_nav_debug, "调试", 1f, () -> {
@@ -819,6 +854,17 @@ public class MainActivity extends Activity {
     }
     private View navBox(TextView label) { return label == null ? null : (View) label.getParent(); }
 
+    /** 返回上一页：优先网页历史后退，其次上一个网页标签。 */
+    private void goPreviousPage(boolean announce) {
+        if (picking) { cancelPick(); return; }
+        if (webView != null && webView.canGoBack() && ("web".equals(panel) || "inspector".equals(panel))) {
+            webView.goBack();
+            return;
+        }
+        if (tabIndex > 0) { navGo(-1); return; }
+        if (announce) toast("没有上一页了");
+    }
+
     private void navGo(int d) {
         int t = tabIndex + d;
         if (t < 0 || t >= tabs.size()) { toast(d < 0 ? "没有上一个网页了" : "没有下一个网页了"); return; }
@@ -843,6 +889,7 @@ public class MainActivity extends Activity {
             setWeight(webContainer, 0f);
             setWeight(panelContainer, 1f);
         }
+        syncWebFreezeState();
     }
 
     private void setWeight(View v, float w) {
@@ -1154,11 +1201,11 @@ public class MainActivity extends Activity {
         foot.setPadding(dp(8), dp(7), dp(8), dp(7));
         Button bJson = smallButton("预览 JSON");
         bJson.setOnClickListener(v -> showJsonDialog());
-        Button bCopy = smallButton("复制");
-        bCopy.setOnClickListener(v -> copyJson());
+        Button bReader = smallButton("阅读模式");
+        bReader.setOnClickListener(v -> showReaderPreview());
         Button bExport = smallButton("导出");
         bExport.setOnClickListener(v -> exportJson());
-        foot.addView(bJson); foot.addView(bCopy); foot.addView(bExport);
+        foot.addView(bJson); foot.addView(bReader); foot.addView(bExport);
         rootBox.addView(foot);
 
         panelContainer.addView(rootBox);
@@ -3090,6 +3137,171 @@ public class MainActivity extends Activity {
         addSettingRow(parent, title, desc, et);
     }
 
+    private void showReaderPreview() {
+        if (webView == null || currentUrl == null || currentUrl.trim().isEmpty()) {
+            toast("请先打开正文页");
+            return;
+        }
+        String rc = rules().get("ruleContent");
+        if ("rss".equals(mode)) {
+            boolean useKit = rc == null || rc.trim().isEmpty() || isKitRule();
+            if (useKit) {
+                ensureBridgeModule("kit", () -> {
+                    try {
+                        evalJsModule("kit", "window.__SY && window.__SY.buildContent(" + JSONObject.quote(kit.toString()) + ")", rule -> {
+                            if (rule == null || rule.trim().isEmpty()) {
+                                toast("请先在内容套件里选好正文/图片/视频");
+                                return;
+                            }
+                            executeReaderRule(rule);
+                        });
+                    } catch (Exception e) { showReaderError("生成阅读预览失败：" + e.getMessage()); }
+                });
+            } else if (rc.trim().toLowerCase(Locale.US).startsWith("<js>")) {
+                executeReaderRule(rc);
+            } else {
+                runRuleReaderPreview(rc);
+            }
+            return;
+        }
+        String rule = rules().get("ruleContent.content");
+        if (rule == null || rule.trim().isEmpty()) rule = rc;
+        if (rule == null || rule.trim().isEmpty()) {
+            toast("请先在「正文」填写或生成内容规则");
+            return;
+        }
+        if (rule.trim().toLowerCase(Locale.US).startsWith("<js>")) executeReaderRule(rule);
+        else runRuleReaderPreview(rule);
+    }
+
+    private void runRuleReaderPreview(String rule) {
+        ensureBridgeModule("pick", () -> {
+            String js = "window.__SY && window.__SY.readerContent ? window.__SY.readerContent("
+                    + JSONObject.quote(rule) + ") : JSON.stringify({ok:false,error:'阅读预览接口未加载'})";
+            evalJs(js, value -> {
+                try {
+                    JSONObject o = new JSONObject(value);
+                    if (!o.optBoolean("ok", false)) {
+                        showReaderError(o.optString("error", "未命中正文元素"));
+                        return;
+                    }
+                    String html = o.optString("html", "");
+                    if (html.trim().isEmpty()) {
+                        showReaderError("规则未产出正文内容");
+                        return;
+                    }
+                    showReaderMode(html, o.optBoolean("isHtml", true));
+                } catch (Exception e) { showReaderError("阅读预览解析失败：" + e.getMessage()); }
+            });
+        });
+    }
+
+    private void executeReaderRule(String rule) {
+        try {
+            String js = "(function(rule){try{"
+                    + "var code=String(rule||'').replace(/^<js>\\s*/i,'').replace(/<\\/js>\\s*$/i,'');"
+                    + "var src=document.documentElement?document.documentElement.outerHTML:'';"
+                    + "var java={ajax:function(){return '';}};"
+                    + "var fn=new Function('src','baseUrl','java',code+';\\nreturn typeof result !== \"undefined\" ? result : \"\";');"
+                    + "var out=String(fn(src, location.href, java)||'');"
+                    + "return JSON.stringify({ok:true,html:out});"
+                    + "}catch(e){return JSON.stringify({ok:false,error:String(e&&e.message||e)});}})("
+                    + JSONObject.quote(rule) + ")";
+            evalJs(js, value -> {
+                try {
+                    JSONObject o = new JSONObject(value);
+                    if (!o.optBoolean("ok", false)) {
+                        showReaderError(o.optString("error", "正文规则执行失败"));
+                        return;
+                    }
+                    String html = o.optString("html", "");
+                    if (html.trim().isEmpty()) {
+                        showReaderError("规则未命中正文内容，请先打开正文页并检查内容规则");
+                        return;
+                    }
+                    showReaderMode(html, true);
+                } catch (Exception e) { showReaderError("阅读预览解析失败：" + e.getMessage()); }
+            });
+        } catch (Exception e) { showReaderError("阅读预览失败：" + e.getMessage()); }
+    }
+
+    private String escapeReaderText(String s) {
+        return String.valueOf(s == null ? "" : s)
+                .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private void showReaderMode(String contentHtml, boolean isHtml) {
+        final String body = isHtml ? contentHtml
+                : "<pre class=\"rp-plain\">" + escapeReaderText(contentHtml) + "</pre>";
+        final String html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+                + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                + "<style>"
+                + "html,body{margin:0;padding:0;background:#111;color:#ddd}"
+                + "body{padding:14px 14px 44px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:17px;line-height:1.8;word-break:break-word}"
+                + "img,video{max-width:100%;height:auto;border-radius:4px}"
+                + "p{margin:0 0 1em}a{color:#e08a4a}"
+                + "pre.rp-plain{white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:16px;line-height:1.8;margin:0}"
+                + ".rp-tag{color:#e08a4a;font-size:14px;margin-bottom:10px}"
+                + "</style></head><body>" + body
+                + "<script>document.querySelectorAll('img[data-src],img[data-original],img[data-lazy-src]').forEach(function(i){var s=i.getAttribute('data-src')||i.getAttribute('data-original')||i.getAttribute('data-lazy-src');if(s&&!i.getAttribute('src'))i.src=s;});</script>"
+                + "</body></html>";
+        final Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF111111);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setBackgroundColor(0xFF1A1A1A);
+        head.setPadding(dp(10), dp(4), dp(8), dp(4));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        head.setLayoutParams(hlp);
+        TextView title = new TextView(this);
+        String name = rules().get("rss".equals(mode) ? "sourceName" : "bookSourceName");
+        title.setText("阅读模式" + (name == null || name.trim().isEmpty() ? "" : " · " + name));
+        title.setTextSize(15); title.setTextColor(color(R.color.white));
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(title);
+        TextView close = new TextView(this);
+        close.setText("关闭");
+        close.setTextSize(12); close.setTextColor(color(R.color.white));
+        close.setPadding(dp(10), dp(6), dp(10), dp(6));
+        close.setBackgroundResource(R.drawable.bg_panel_button);
+        close.setOnClickListener(v -> dialog.dismiss());
+        head.addView(close);
+        root.addView(head);
+        final WebView reader = new WebView(this);
+        reader.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        reader.setBackgroundColor(0xFF111111);
+        WebSettings ws = reader.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setLoadWithOverviewMode(true);
+        ws.setUseWideViewPort(true);
+        reader.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return true; }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
+        });
+        root.addView(reader);
+        dialog.setContentView(root);
+        dialog.setOnShowListener(d -> {
+            Window w = dialog.getWindow();
+            if (w != null) {
+                w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                w.setBackgroundDrawable(new ColorDrawable(0xFF111111));
+            }
+        });
+        dialog.setOnDismissListener(d -> { try { reader.stopLoading(); reader.destroy(); } catch (Exception ignored) {} });
+        dialog.show();
+        try { reader.loadDataWithBaseURL(currentUrl, html, "text/html", "utf-8", null); }
+        catch (Exception e) { showReaderError("阅读预览加载失败：" + e.getMessage()); }
+    }
+
+    private void showReaderError(String msg) {
+        new AlertDialog.Builder(this).setTitle("阅读模式").setMessage(msg)
+                .setPositiveButton("关闭", null).show();
+    }
+
     private void showJsonDialog() {
         String json;
         try { json = buildJsonString(); } catch (Exception e) { toast("生成失败：" + e.getMessage()); return; }
@@ -3116,7 +3328,6 @@ public class MainActivity extends Activity {
                 : SourceJson.buildBook(rules(), enabled, cookieJar);
         return SourceJson.toExport(src);
     }
-    private void copyJson() { try { copyText(buildJsonString()); toast("已复制"); } catch (Exception e) { toast("生成失败：" + e.getMessage()); } }
     private void copyText(String s) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         cm.setPrimaryClip(ClipData.newPlainText("拾源", s));
@@ -5726,10 +5937,25 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (startupFailed) { finish(); return; }
         if (picking) { cancelPick(); return; }
+        if ("web".equals(panel)) {
+            if ((webView != null && webView.canGoBack()) || tabIndex > 0) {
+                goPreviousPage(false);
+                return;
+            }
+            showHome();
+            return;
+        }
         if (!"home".equals(panel)) { showHome(); return; }
         super.onBackPressed();
     }
+    @Override protected void onResume() {
+        super.onResume();
+        activityResumed = true;
+        syncWebFreezeState();
+    }
     @Override protected void onPause() {
+        activityResumed = false;
+        syncWebFreezeState();
         if (!startupFailed && prefs != null) { saveState(); saveSettings(); }
         super.onPause();
     }
